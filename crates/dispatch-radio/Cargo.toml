@@ -6,7 +6,7 @@
 name = "dispatch-radio"
 description = "Dispatch HF station on a Digirig Mobile, Digirig Lite or VOX sound card"
 license = "GPL-3.0-or-later"
-version = "0.1.0-test.4"
+version = "0.1.0"
 edition = "2021"
 authors = ["Robert Larson (KQ4TGD)"]
 
