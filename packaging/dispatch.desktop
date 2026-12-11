@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Dispatch
+Comment=HF digital modes: Dispatch, FT8, JS8, RTTY
+Exec=dispatch-gui
+Terminal=false
+Categories=HamRadio;Network;

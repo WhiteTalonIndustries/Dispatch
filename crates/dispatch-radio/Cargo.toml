@@ -1,0 +1,40 @@
+# Hardware layer of the Dispatch station: audio through cpal (the only third-party crate). PTT is
+# in dispatch-app (OS calls, no crates). Kept out of the main workspace because cpal comes from
+# crates.io; build it with
+#   cargo build --release --manifest-path crates/dispatch-radio/Cargo.toml
+[package]
+name = "dispatch-radio"
+description = "Dispatch HF station on a Digirig Mobile, Digirig Lite or VOX sound card"
+license = "GPL-3.0-or-later"
+version = "0.1.0-test.4"
+edition = "2021"
+authors = ["Robert Larson (KQ4TGD)"]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "dispatch-station"
+path = "src/main.rs"
+
+# the station in a terminal (macOS, Linux)
+[[bin]]
+name = "dispatch-tui"
+path = "src/tui.rs"
+
+[dependencies]
+dispatch-app = { path = "../dispatch-app" }
+dispatch-core = { path = "../dispatch-core" }
+cpal = "0.15"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+
+# standalone package (excluded from ../../Cargo.toml)
+[workspace]
+
+[lints.rust]
+# --cfg check_macos type-checks the macOS code paths on Linux
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(check_macos)'] }

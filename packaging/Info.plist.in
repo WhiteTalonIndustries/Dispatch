@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Dispatch</string>
+    <key>CFBundleDisplayName</key>
+    <string>Dispatch</string>
+    <key>CFBundleIdentifier</key>
+    <string>net.kq4tgd.dispatch</string>
+    <key>CFBundleExecutable</key>
+    <string>dispatch-gui</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>11.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Dispatch receives your radio's audio through the sound card (Digirig or the radio's USB audio).</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright (C) 2026 Robert Larson (KQ4TGD). GPL-3.0-or-later.</string>
+</dict>
+</plist>

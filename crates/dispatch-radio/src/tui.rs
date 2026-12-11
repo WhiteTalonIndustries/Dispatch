@@ -1,0 +1,961 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `dispatch-tui`: the Dispatch station in a terminal (macOS and Linux). The same engine and
+//! session as the window (`dispatch-gui`), the same settings (~/.dispatch/gui.conf), log and
+//! message store; drawn with ANSI escape codes, no libraries.
+//!
+//! Type a message and press Enter to send it; lines starting with / are commands (/help).
+//! Tab changes mode, Up/Down pick a line (Enter on an empty prompt answers it), Ctrl-X halts
+//! transmitting, Ctrl-C or /quit leaves.
+//!
+//! Copyright (C) 2026 Robert Larson (KQ4TGD). GNU General Public License, version 3 or later.
+
+use dispatch_app::inbox::State;
+use dispatch_app::op::{self, Mode, WF_BINS, WF_HZ};
+use dispatch_app::session::{utc, utc_text, Kind, LogLine, Session, WfItem, RIGS};
+use std::collections::VecDeque;
+use std::io::{Read, Write};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+const HELP: &str = "\
+/ft8 /ft4 /js8 /rtty /cw /dispatch /swl  mode (or Tab)   /band B (/band: list them)  /start /stop
+/tx HZ   TX offset (RTTY: centre)   /even /odd   FT8 period      /repeat on|off
+/cq   fill a CQ     /hb   JS8 heartbeat     /r N   answer line N     /rs N   answer and send
+/halt (or Ctrl-X)   /auto on|off  answer queries     /seq on|off  FT8 auto-sequence
+/hbnet on|off  acknowledge heartbeats   /answer on|off  Dispatch calls   /forward on|off
+/rev on|off  RTTY reverse (mark/space swapped)     /wpm N  CW sending speed
+/rec   start or stop recording the received audio (~/.dispatch/recordings)
+/listen [DEVICE|off]  SWL: play the received audio on DEVICE (speakers)   /vol DB  its gain
+/listenall on|off  play it in the other modes too
+/up /down [KHZ]  SWL: step the dial (default 5 kHz)   /demod am|usb|lsb  SWL radio mode
+/beacon MIN  (0 = off; needs you present)    /call X  /grid X  /groups @A,@B  /info TEXT
+/rig auto|digirig-mobile|digirig-lite|cat|vox   /in NAME   /out NAME   /level DBFS
+/inbox   list messages     /read N   /del N     /clear   clear the screen log
+/radio [ID]  choose your radio, or list them; shows how to connect and set it up
+/tune   set the radio by CAT    /cattest   read its frequency    /quit   (Ctrl-C)
+/freq [MHZ|preset|read]  show or set the dial (read: take the radio's by CAT)
+Anything else is sent as typed (Enter on an empty line answers the selected line).";
+
+mod term {
+    //! Raw terminal mode and window size, through the C library.
+    use std::os::raw::{c_int, c_ulong, c_void};
+
+    extern "C" {
+        fn tcgetattr(fd: c_int, t: *mut c_void) -> c_int;
+        fn tcsetattr(fd: c_int, opt: c_int, t: *const c_void) -> c_int;
+        fn cfmakeraw(t: *mut c_void);
+        fn ioctl(fd: c_int, req: c_ulong, ...) -> c_int;
+        fn dup2(old: c_int, new: c_int) -> c_int;
+    }
+
+    /// Send standard error to `path` (messages from the radio layer would scribble over the
+    /// screen).
+    pub fn stderr_to(path: &std::path::Path) {
+        use std::os::fd::IntoRawFd;
+        if let Some(d) = path.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        if let Ok(f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let fd = f.into_raw_fd();
+            // SAFETY: both descriptors are open; dup2 replaces descriptor 2.
+            unsafe {
+                dup2(fd, 2);
+            }
+        }
+    }
+
+    #[cfg(any(target_os = "macos", check_macos))]
+    const TIOCGWINSZ: c_ulong = 0x4008_7468;
+    #[cfg(not(any(target_os = "macos", check_macos)))]
+    const TIOCGWINSZ: c_ulong = 0x5413;
+
+    /// The terminal's settings, restored when dropped. (struct termios is under 256 bytes on
+    /// macOS and Linux; it is only passed back and forth.)
+    pub struct Raw([u64; 32]);
+
+    impl Raw {
+        pub fn enter() -> Result<Raw, String> {
+            let mut old = [0u64; 32];
+            // SAFETY: tcgetattr fills a struct termios, which fits in the buffer.
+            if unsafe { tcgetattr(0, old.as_mut_ptr() as *mut c_void) } != 0 {
+                return Err("standard input is not a terminal".into());
+            }
+            let mut raw = old;
+            // SAFETY: as above; cfmakeraw only edits the struct.
+            unsafe {
+                cfmakeraw(raw.as_mut_ptr() as *mut c_void);
+                tcsetattr(0, 0, raw.as_ptr() as *const c_void);
+            }
+            // alternate screen, hide cursor
+            print!("\x1b[?1049h\x1b[?25l");
+            Ok(Raw(old))
+        }
+    }
+
+    impl Drop for Raw {
+        fn drop(&mut self) {
+            print!("\x1b[0m\x1b[?25h\x1b[?1049l");
+            use std::io::Write;
+            let _ = std::io::stdout().flush();
+            // SAFETY: restores the struct read in enter().
+            unsafe {
+                tcsetattr(0, 0, self.0.as_ptr() as *const c_void);
+            }
+        }
+    }
+
+    /// (rows, columns), or 24x80 if the terminal will not say.
+    pub fn size() -> (usize, usize) {
+        let mut ws = [0u16; 4];
+        // SAFETY: TIOCGWINSZ fills a struct winsize (four u16).
+        let r = unsafe { ioctl(1, TIOCGWINSZ, ws.as_mut_ptr()) };
+        if r == 0 && ws[0] > 0 && ws[1] > 0 {
+            (ws[0] as usize, ws[1] as usize)
+        } else {
+            (24, 80)
+        }
+    }
+}
+
+enum Key {
+    Char(char),
+    Enter,
+    Back,
+    Tab,
+    Up,
+    Down,
+    CtrlC,
+    CtrlX,
+    Esc,
+}
+
+/// Bytes from the keyboard -> keys (UTF-8 and the arrow-key escape sequences).
+fn keys(rx: &mpsc::Receiver<u8>) -> Vec<Key> {
+    let mut out = Vec::new();
+    let mut buf: Vec<u8> = rx.try_iter().collect();
+    let mut i = 0;
+    while i < buf.len() {
+        let b = buf[i];
+        i += 1;
+        match b {
+            3 => out.push(Key::CtrlC),
+            24 => out.push(Key::CtrlX),
+            9 => out.push(Key::Tab),
+            13 | 10 => out.push(Key::Enter),
+            8 | 127 => out.push(Key::Back),
+            27 => {
+                if buf.get(i) == Some(&b'[') && i + 1 < buf.len() {
+                    match buf[i + 1] {
+                        b'A' => out.push(Key::Up),
+                        b'B' => out.push(Key::Down),
+                        _ => {}
+                    }
+                    i += 2;
+                } else {
+                    out.push(Key::Esc);
+                }
+            }
+            b if (0x20..0x80).contains(&b) => out.push(Key::Char(b as char)),
+            b if b >= 0xc0 => {
+                let n = if b >= 0xf0 {
+                    3
+                } else if b >= 0xe0 {
+                    2
+                } else {
+                    1
+                };
+                let end = (i + n).min(buf.len());
+                let mut s = vec![b];
+                s.extend_from_slice(&buf[i..end]);
+                i = end;
+                if let Ok(t) = std::str::from_utf8(&s) {
+                    out.extend(t.chars().map(Key::Char));
+                }
+            }
+            _ => {}
+        }
+    }
+    buf.clear();
+    out
+}
+
+/// 256-colour index for a waterfall level 0..1 (dark blue, blue, cyan, yellow, red, white).
+fn colour(v: f32) -> u8 {
+    const RAMP: [u8; 12] = [16, 17, 18, 19, 25, 31, 37, 43, 226, 214, 196, 231];
+    RAMP[((v.clamp(0.0, 0.999)) * RAMP.len() as f32) as usize]
+}
+
+struct Tui {
+    s: Session,
+    input: String,
+    /// Selected log line (index into s.lines), for Up/Down and Enter.
+    sel: Option<usize>,
+    rows: VecDeque<Vec<f32>>,
+    marks: VecDeque<u8>, // 0 none, 1 slot, 2 tx, per row
+    floor: f32,
+    /// Lines of command output shown above the prompt until the next command.
+    info: Vec<String>,
+}
+
+impl Tui {
+    fn mode_name(&self) -> &'static str {
+        self.s.mode().name()
+    }
+
+    /// Step the dial by `khz` (SWL).
+    fn step(&mut self, khz: f64) {
+        let Some(d) = self.s.dial_hz() else { return };
+        let hz = (d as f64 + khz * 1000.0).round().max(0.0) as u64;
+        match dispatch_app::session::parse_freq(&format!("{hz}hz")) {
+            Ok(hz) => {
+                self.s.set_freq(Some(hz));
+                if self.s.cat_auto() && self.s.engine.is_none() && self.s.replay.is_empty() {
+                    self.s.cat_tune();
+                }
+            }
+            Err(e) => self.info = vec![e],
+        }
+    }
+
+    fn set_mode(&mut self, m: &str) {
+        self.s.cfg.set("mode", m);
+        self.s.cfg.save();
+        self.back_to_preset();
+    }
+
+    /// A mode or band change goes back to that mode's preset dial (and tunes, with CAT).
+    fn back_to_preset(&mut self) {
+        if self.s.custom_freq().is_some() {
+            self.s.set_freq(None);
+        }
+        if self.s.cat_auto() && self.s.engine.is_none() && self.s.replay.is_empty() {
+            self.s.cat_tune();
+        }
+    }
+
+    fn start(&mut self) {
+        let open = crate_opener(&self.s);
+        self.s.start(open);
+    }
+
+    fn flag(&mut self, key: &str, arg: &str) {
+        let on = matches!(arg, "on" | "1" | "yes");
+        self.s.cfg.set(key, if on { "1" } else { "0" });
+        self.s.cfg.save();
+        self.info = vec![format!("{key} {}", if on { "on" } else { "off" })];
+    }
+
+    fn line_heard(&self, n: usize) -> Option<usize> {
+        // lines are numbered from the newest (1) back
+        self.s.lines.len().checked_sub(n)
+    }
+
+    /// Run a /command. Returns false to quit.
+    fn command(&mut self, cmd: &str) -> bool {
+        let (c, arg) = cmd.split_once(' ').unwrap_or((cmd, ""));
+        let arg = arg.trim();
+        self.info.clear();
+        match c {
+            "/quit" | "/q" | "/exit" => return false,
+            "/help" | "/h" | "/?" => self.info = HELP.lines().map(String::from).collect(),
+            "/ft8" => self.set_mode("FT8"),
+            "/js8" => self.set_mode("JS8"),
+            "/rtty" => self.set_mode("RTTY"),
+            "/dispatch" => self.set_mode("DISPATCH"),
+            "/ft4" => self.set_mode("FT4"),
+            "/cw" => self.set_mode("CW"),
+            "/swl" => self.set_mode("SWL"),
+            "/band" => {
+                let mode = self.s.mode().name().to_ascii_lowercase();
+                let bands = dispatch_app::cat::bands(&mode);
+                match bands.iter().find(|b| b.eq_ignore_ascii_case(arg)) {
+                    Some(b) => {
+                        self.s.set_band(b);
+                        self.back_to_preset();
+                    }
+                    None => {
+                        self.info = vec![format!("bands for {}:", self.s.mode().name())];
+                        for b in bands {
+                            let f = dispatch_app::cat::preset(&mode, b).unwrap_or(0);
+                            let note = dispatch_app::cat::preset_note(&mode, b);
+                            self.info
+                                .push(format!("  {b:7} {:9.4} MHz  {note}", f as f64 / 1e6));
+                        }
+                    }
+                }
+            }
+            "/up" | "/down" => {
+                let k: f64 = arg.parse().unwrap_or(5.0);
+                self.step(if c == "/up" { k } else { -k });
+            }
+            "/demod" => match arg.to_ascii_uppercase().as_str() {
+                d @ ("AM" | "USB" | "LSB") => {
+                    self.s.cfg.set("swl_demod", d);
+                    self.s.cfg.save();
+                    if self.s.mode() == Mode::Swl
+                        && self.s.cat_auto()
+                        && self.s.engine.is_none()
+                        && self.s.replay.is_empty()
+                    {
+                        self.s.cat_tune();
+                    }
+                    self.info = vec![format!("SWL in {d}")];
+                }
+                _ => self.info = vec!["/demod am|usb|lsb".into()],
+            },
+            "/listen" => match arg {
+                "" => {
+                    let cur = self.s.cfg.get("listen_out", "");
+                    self.info = vec![format!(
+                        "listening on: {}",
+                        if cur.is_empty() { "off" } else { &cur }
+                    )];
+                    self.info.push("output devices:".into());
+                    for d in dispatch_radio::hw::device_names(false) {
+                        self.info.push(format!("  {d}"));
+                    }
+                }
+                a => {
+                    let v = if a == "off" { "" } else { a };
+                    self.s.cfg.set("listen_out", v);
+                    self.s.cfg.save();
+                    self.info = vec![if v.is_empty() {
+                        "listening off".into()
+                    } else {
+                        format!("listening on {v} (from the next /start)")
+                    }];
+                }
+            },
+            "/vol" => match arg.parse::<f64>() {
+                Ok(d) if (-20.0..=30.0).contains(&d) => {
+                    self.s.cfg.set("listen_db", format!("{d:.0}"));
+                    self.s.cfg.save();
+                }
+                _ => self.info = vec!["/vol DB, -20 to 30".into()],
+            },
+            "/listenall" => self.flag("listen_all", arg),
+            "/wpm" => match arg.parse::<f64>() {
+                Ok(w) if (5.0..=50.0).contains(&w) => {
+                    self.s.cfg.set("cw_wpm", format!("{w:.0}"));
+                    self.s.cfg.save();
+                }
+                _ => self.info = vec!["/wpm N, 5 to 50".into()],
+            },
+            "/rec" => {
+                if self.s.rec.is_some() {
+                    self.s.stop_rec();
+                } else {
+                    self.s.start_rec(None);
+                }
+                self.info = vec![self.s.status.clone()];
+            }
+            "/freq" => match arg {
+                "" => {
+                    self.info = vec![match self.s.dial_hz() {
+                        Some(h) => format!(
+                            "dial {:.4} MHz{}",
+                            h as f64 / 1e6,
+                            if self.s.custom_freq().is_some() { " (set by you)" } else { " (preset)" }
+                        ),
+                        None => "no dial frequency".into(),
+                    }]
+                }
+                "preset" => {
+                    self.s.set_freq(None);
+                    if self.s.cat_auto() && self.s.engine.is_none() {
+                        self.s.cat_tune();
+                    }
+                }
+                "read" => self.s.cat_read(),
+                f => match dispatch_app::session::parse_freq(f) {
+                    Ok(hz) => {
+                        self.s.set_freq(Some(hz));
+                        if self.s.cat_auto() && self.s.engine.is_none() {
+                            self.s.cat_tune();
+                        }
+                    }
+                    Err(e) => self.info = vec![e],
+                },
+            },
+            "/start" => {
+                if self.s.engine.is_none() {
+                    self.start();
+                }
+            }
+            "/stop" => self.s.stop(),
+            "/tx" => match arg.parse::<f64>() {
+                Ok(hz) if (200.0..=2900.0).contains(&hz) => {
+                    self.s.tx_hz = hz.round();
+                    let v = format!("{:.0}", self.s.tx_hz);
+                    self.s.cfg.set("tx_hz", v);
+                    self.s.cfg.save();
+                }
+                _ => self.info = vec!["/tx HZ, 200 to 2900".into()],
+            },
+            "/even" => self.s.tx_even = true,
+            "/odd" => self.s.tx_even = false,
+            "/repeat" => self.s.repeat = matches!(arg, "on" | "1" | "yes"),
+            "/halt" => self.s.halt(),
+            "/cq" => {
+                let call = self.s.cfg.get("call", "");
+                let grid = self.s.cfg.get("grid", "");
+                self.s.tx_text = match self.s.mode() {
+                    Mode::Ft8 | Mode::Ft4 => format!("CQ {call} {grid}"),
+                    Mode::Js8 => "CQ CQ CQ".into(),
+                    Mode::Cw => format!("CQ CQ CQ DE {call} {call} K"),
+                    _ => format!("CQ CQ CQ DE {call} {call} {call} PSE K"),
+                };
+                self.info = vec![format!("ready: {}  (Enter to send)", self.s.tx_text)];
+            }
+            "/hb" => {
+                self.s.tx_text = "HB".into();
+                self.s.send();
+            }
+            "/r" | "/rs" => match arg.parse::<usize>().ok().and_then(|n| self.line_heard(n)) {
+                Some(i) => {
+                    self.s.clicked_line((i, c == "/rs"));
+                    self.info = vec![format!("ready: {}", self.s.tx_text)];
+                }
+                None => self.info = vec!["/r N: N is the number at the left of a line".into()],
+            },
+            "/auto" => self.flag("auto_reply", arg),
+            "/seq" => self.flag("auto_seq", arg),
+            "/hbnet" => self.flag("hb_net", arg),
+            "/answer" => self.flag("answer", arg),
+            "/forward" => self.flag("forward", arg),
+            "/rev" => self.flag("rtty_rev", arg),
+            "/beacon" => {
+                let m: u32 = arg.parse().unwrap_or(0);
+                self.s.cfg.set("beacon_min", m);
+                self.s.cfg.save();
+                self.info = vec![if m == 0 {
+                    "beacon off".into()
+                } else {
+                    format!("beacon every {m} min (you must be present)")
+                }];
+            }
+            "/call" | "/grid" | "/groups" | "/info" | "/status" => {
+                self.s.cfg.set(&c[1..], arg.to_ascii_uppercase());
+                self.s.cfg.save();
+            }
+            "/rig" if RIGS.iter().any(|r| r.0 == arg) => {
+                self.s.cfg.set("rig", arg);
+                self.s.cfg.save();
+                self.info = vec!["rig set; /stop and /start to use it".into()];
+            }
+            "/in" | "/out" => {
+                let k = if c == "/in" { "input" } else { "output" };
+                self.s.cfg.set(k, arg);
+                self.s.cfg.save();
+            }
+            "/level" => {
+                if let Ok(v) = arg.parse::<f64>() {
+                    self.s
+                        .cfg
+                        .set("tx_dbfs", format!("{:.0}", v.clamp(-30.0, 0.0)));
+                    self.s.cfg.save();
+                }
+            }
+            "/inbox" => {
+                let me = self.s.cfg.get("call", "").to_ascii_uppercase();
+                let msgs = self.s.with_inbox(|ib| ib.msgs.clone());
+                self.info = if msgs.is_empty() {
+                    vec!["no stored messages".into()]
+                } else {
+                    msgs.iter()
+                        .rev()
+                        .take(12)
+                        .map(|m| {
+                            let (_, hms) = utc_text(m.t);
+                            let st = match (m.to.eq_ignore_ascii_case(&me), m.state) {
+                                (true, State::New) => "NEW",
+                                (true, _) => "read",
+                                (false, State::Delivered) => "delivered",
+                                (false, _) => "held",
+                            };
+                            format!("#{} {hms} {} > {} [{st}] {}", m.id, m.from, m.to, m.text)
+                        })
+                        .collect()
+                };
+            }
+            "/read" | "/del" => {
+                if let Ok(id) = arg.parse::<u32>() {
+                    if c == "/read" {
+                        self.s.with_inbox(|ib| ib.set_state(id, State::Read));
+                    } else {
+                        self.s.with_inbox(|ib| ib.delete(id));
+                    }
+                }
+            }
+            "/clear" => self.s.lines.clear(),
+            "/tune" => {
+                self.s.cat_tune();
+            }
+            "/cattest" => self.s.cat_test(),
+            "/radio" | "/setup" => {
+                let id = if arg.is_empty() {
+                    self.s.cfg.get("radio", "")
+                } else {
+                    arg.to_string()
+                };
+                match dispatch_app::radios::find(&id) {
+                    Some(r) => {
+                        if !arg.is_empty() {
+                            self.s.set_radio(r.id);
+                        }
+                        self.info = vec![format!("{} ({})", r.name, r.id)];
+                        self.info.extend(r.instructions());
+                    }
+                    None => {
+                        self.info = vec!["/radio ID chooses your radio:".into()];
+                        let all: Vec<String> = dispatch_app::radios::RADIOS
+                            .iter()
+                            .map(|r| format!("{}={}", r.id, r.name))
+                            .collect();
+                        self.info.extend(all.chunks(3).map(|c| c.join("   ")));
+                    }
+                }
+            }
+            _ => self.info = vec![format!("unknown command {c}; /help lists them")],
+        }
+        true
+    }
+
+    fn feed(&mut self, keep: usize) {
+        for it in std::mem::take(&mut self.s.wf_out) {
+            match it {
+                WfItem::Row(r) => {
+                    let mut v: Vec<f32> = r.iter().copied().filter(|x| x.is_finite()).collect();
+                    if !v.is_empty() {
+                        v.sort_by(|a, b| a.total_cmp(b));
+                        let med = v[v.len() / 2];
+                        self.floor += 0.1 * (med - self.floor);
+                        if (med - self.floor).abs() > 30.0 {
+                            self.floor = med;
+                        }
+                    }
+                    self.rows.push_front(r);
+                    self.marks.push_front(0);
+                }
+                WfItem::Slot => {
+                    if let Some(m) = self.marks.front_mut() {
+                        *m = 1;
+                    }
+                }
+                WfItem::Tx => {
+                    if let Some(m) = self.marks.front_mut() {
+                        *m = 2;
+                    }
+                }
+            }
+        }
+        self.rows.truncate(keep);
+        self.marks.truncate(keep);
+    }
+
+    fn draw(&mut self) -> String {
+        let (h, w) = term::size();
+        let w = w.max(40);
+        let mut o = String::with_capacity(h * w * 4);
+        o.push_str("\x1b[H");
+        // status bar
+        let now = utc();
+        let (_, hms) = utc_text(now);
+        let mode = self.s.mode();
+        let slot_s = mode.slot_s();
+        let into = now.rem_euclid(slot_s);
+        let dial = self
+            .s
+            .dial_hz()
+            .map(|hz| {
+                let rm = if mode == Mode::Swl {
+                    self.s.swl_demod()
+                } else {
+                    "DIG".into()
+                };
+                if hz < 1_800_000 {
+                    format!("{} kHz {rm}", hz / 1000)
+                } else {
+                    format!("{:.3} MHz {rm}", hz as f64 / 1e6)
+                }
+            })
+            .unwrap_or_default();
+        let me = self.s.cfg.get("call", "").to_ascii_uppercase();
+        let unread = self.s.with_inbox(|ib| ib.unread(&me));
+        let state = if self.s.engine.is_none() {
+            "STOPPED (/start)".to_string()
+        } else if self.s.transmitting {
+            "TX".to_string()
+        } else {
+            "RX".to_string()
+        };
+        let state = match &self.s.rec {
+            Some(r) => {
+                let t = r.seconds() as u64;
+                format!("{state} REC {:02}:{:02}", t / 60, t % 60)
+            }
+            None => state,
+        };
+        let autos: Vec<&str> = [
+            ("auto_reply", "auto"),
+            ("auto_seq", "seq"),
+            ("hb_net", "hbnet"),
+            ("forward", "fwd"),
+            ("rtty_rev", "rev"),
+        ]
+        .iter()
+        .filter(|(k, _)| self.s.cfg.get(k, "0") == "1")
+        .map(|(_, n)| *n)
+        .collect();
+        let beacon = self.s.cfg.get("beacon_min", "0");
+        let bar = format!(
+            " {} {} {} | {} | {} | {hms} {}{:>2}s | RX {:5.1} dBFS | {}{}{}",
+            me,
+            self.mode_name(),
+            self.s.band(),
+            dial,
+            state,
+            if !mode.slotted() {
+                ""
+            } else if op::is_even_in(now - into, slot_s) {
+                "even "
+            } else {
+                "odd "
+            },
+            into as u32,
+            self.s.level_dbfs,
+            if unread > 0 {
+                format!("✉ {unread} | ")
+            } else {
+                String::new()
+            },
+            if autos.is_empty() {
+                String::new()
+            } else {
+                format!("[{}] ", autos.join(" "))
+            },
+            if beacon != "0" {
+                format!("beacon {beacon}m")
+            } else {
+                String::new()
+            },
+        );
+        let bg = if self.s.transmitting { "41" } else { "44" };
+        o.push_str(&format!("\x1b[{bg};97;1m{}\x1b[0m\r\n", fit(&bar, w)));
+        // waterfall: two rows per text line, half blocks
+        let wf_lines = (h / 5).clamp(3, 10);
+        self.feed(wf_lines * 2);
+        let col_of = |hz: f64| ((hz / WF_HZ) * w as f64) as usize;
+        for l in 0..wf_lines {
+            for c in 0..w {
+                let b0 = c * WF_BINS / w;
+                let b1 = ((c + 1) * WF_BINS / w).max(b0 + 1);
+                let val = |r: usize| -> (u8, u8) {
+                    match self.rows.get(r) {
+                        Some(row) => {
+                            let v = row[b0..b1.min(row.len())]
+                                .iter()
+                                .cloned()
+                                .fold(f32::MIN, f32::max);
+                            let m = self.marks.get(r).copied().unwrap_or(0);
+                            let col = colour((v - self.floor + 3.0) / 35.0);
+                            (col, m)
+                        }
+                        None => (16, 0),
+                    }
+                };
+                let (top, mt) = val(2 * l);
+                let (bot, mb) = val(2 * l + 1);
+                let top = match mt {
+                    2 => 196,
+                    1 if c % 2 == 0 => 240,
+                    _ => top,
+                };
+                let bot = match mb {
+                    2 => 196,
+                    1 if c % 2 == 0 => 240,
+                    _ => bot,
+                };
+                o.push_str(&format!("\x1b[38;5;{top};48;5;{bot}m▀"));
+            }
+            o.push_str("\x1b[0m\r\n");
+        }
+        // scale with markers
+        let mut scale: Vec<char> = vec!['─'; w];
+        for k in 1..6 {
+            let c = col_of(k as f64 * 500.0);
+            let label = format!("{}", k * 500);
+            for (j, ch) in label.chars().enumerate() {
+                if c + j < w {
+                    scale[c + j] = ch;
+                }
+            }
+        }
+        let (m0, m1) = match self.s.mode() {
+            Mode::Ft8 | Mode::Js8 => (self.s.tx_hz, self.s.tx_hz + 50.0),
+            Mode::Ft4 => (self.s.tx_hz, self.s.tx_hz + 83.0),
+            Mode::Rtty => (self.s.tx_hz - 85.0, self.s.tx_hz + 85.0),
+            Mode::Cw => (self.s.tx_hz - 15.0, self.s.tx_hz + 15.0),
+            Mode::Dispatch => (1000.0, 1500.0),
+            Mode::Swl => (0.0, 0.0),
+        };
+        let line: String = scale.iter().collect();
+        let (a, b) = (col_of(m0).min(w - 1), col_of(m1).clamp(col_of(m0) + 1, w));
+        let pre: String = line.chars().take(a).collect();
+        let mid: String = line.chars().skip(a).take(b - a).collect();
+        let post: String = line.chars().skip(b).collect();
+        o.push_str(&format!(
+            "\x1b[90m{pre}\x1b[0;41;97m{mid}\x1b[0;90m{post}\x1b[0m\r\n"
+        ));
+        // log area
+        let used = 1 + wf_lines + 1;
+        let bottom = 2 + self.info.len().min(h / 2);
+        let n = h.saturating_sub(used + bottom);
+        if matches!(self.s.mode(), Mode::Rtty | Mode::Cw) {
+            // the received text, wrapped, newest at the bottom
+            let mut wrapped: Vec<String> = Vec::new();
+            for l in self.s.rtty_text.split('\n') {
+                let cs: Vec<char> = l.chars().collect();
+                if cs.is_empty() {
+                    wrapped.push(String::new());
+                }
+                for ch in cs.chunks(w) {
+                    wrapped.push(ch.iter().collect());
+                }
+            }
+            let start = wrapped.len().saturating_sub(n);
+            for i in 0..n {
+                let t = wrapped.get(start + i).cloned().unwrap_or_default();
+                o.push_str(&format!("\x1b[32m{}\x1b[0m\x1b[K\r\n", fit(&t, w)));
+            }
+        } else {
+            let len = self.s.lines.len();
+            let start = len.saturating_sub(n);
+            for i in 0..n {
+                let idx = start + i;
+                match self.s.lines.get(idx) {
+                    Some(l) => {
+                        let num = len - idx;
+                        let text = format!("{num:>3} {}", line_text(l));
+                        let style = if Some(idx) == self.sel {
+                            "\x1b[7m"
+                        } else if l.mine {
+                            "\x1b[30;43;1m"
+                        } else {
+                            match &l.kind {
+                                Kind::Tx { .. } => "\x1b[91m",
+                                Kind::Note => "\x1b[90m",
+                                Kind::Error => "\x1b[31;1m",
+                                Kind::Js8Msg => "\x1b[92m",
+                                Kind::Rx(h)
+                                    if h.text.starts_with("CQ ") || h.text.contains("@ALLCALL") =>
+                                {
+                                    "\x1b[32m"
+                                }
+                                _ => "",
+                            }
+                        };
+                        o.push_str(&format!("{style}{}\x1b[0m\x1b[K\r\n", fit(&text, w)));
+                    }
+                    None => o.push_str("\x1b[K\r\n"),
+                }
+            }
+        }
+        for l in self.info.iter().take(h / 2) {
+            o.push_str(&format!("\x1b[36m{}\x1b[0m\x1b[K\r\n", fit(l, w)));
+        }
+        // status and prompt
+        let tx = if self.s.mode().is_ftx() {
+            format!(
+                " [{}{}]",
+                if self.s.tx_even { "even" } else { "odd" },
+                if self.s.repeat { ", repeat" } else { "" }
+            )
+        } else {
+            String::new()
+        };
+        o.push_str(&format!(
+            "\x1b[90m{}\x1b[0m\x1b[K\r\n",
+            fit(
+                &format!("{}{tx}  TX {:.0} Hz", self.s.status, self.s.tx_hz),
+                w
+            )
+        ));
+        let prompt = format!("> {}", self.input);
+        let shown: String = prompt
+            .chars()
+            .skip(prompt.chars().count().saturating_sub(w - 1))
+            .collect();
+        o.push_str(&format!("\x1b[1m{shown}\x1b[7m \x1b[0m\x1b[K"));
+        o.push_str("\x1b[J");
+        o
+    }
+}
+
+fn fit(s: &str, w: usize) -> String {
+    let n = s.chars().count();
+    if n > w {
+        s.chars().take(w).collect()
+    } else {
+        format!("{s}{}", " ".repeat(w - n))
+    }
+}
+
+fn line_text(l: &LogLine) -> String {
+    let (_, hms) = utc_text(l.t);
+    match &l.kind {
+        Kind::Rx(h) => format!(
+            "{hms} {:+3.0} {:+4.1} {:4.0} {}",
+            h.snr_db, h.dt_s, h.freq_hz, h.text
+        ),
+        Kind::Tx { hz } => format!("{hms}  TX       {hz:4.0} {}", l.text),
+        Kind::Js8Msg => format!("{hms}  » {}", l.text),
+        Kind::Dispatch { snr_db, .. } if snr_db.is_finite() => {
+            format!("{hms} {snr_db:+3.0}            {}", l.text)
+        }
+        Kind::Dispatch { .. } => format!("{hms}                {}", l.text),
+        Kind::Note => format!("{hms}  -- {}", l.text),
+        Kind::Error => format!("{hms}  !! {}", l.text),
+    }
+}
+
+fn crate_opener(s: &Session) -> dispatch_app::session::Opener {
+    dispatch_radio::opener(&s.cfg, &s.replay)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let replay = match args.first().map(|s| s.as_str()) {
+        Some("--replay") => args[1..].to_vec(),
+        Some("--version") | Some("-V") => {
+            println!("dispatch-tui {}", env!("CARGO_PKG_VERSION"));
+            return;
+        }
+        Some("--help") | Some("-h") => {
+            println!(
+                "usage: dispatch-tui [--replay FILE_OR_FOLDER...]\n\n{HELP}\n\nSettings are shared \
+                 with dispatch-gui (~/.dispatch/gui.conf)."
+            );
+            return;
+        }
+        Some(a) => {
+            eprintln!("usage: dispatch-tui [--replay FILE_OR_FOLDER...]  (unknown argument {a})");
+            std::process::exit(2);
+        }
+        None => Vec::new(),
+    };
+    let raw = match term::Raw::enter() {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("dispatch-tui: {e}");
+            std::process::exit(1);
+        }
+    };
+    // engine messages printed to stderr would scribble over the screen: send them to a file
+    term::stderr_to(&dispatch_app::session::conf_dir().join("tui.log"));
+    let (tx, rx) = mpsc::channel::<u8>();
+    std::thread::spawn(move || {
+        let mut b = [0u8; 64];
+        let mut stdin = std::io::stdin();
+        while let Ok(n) = stdin.read(&mut b) {
+            if n == 0 {
+                break;
+            }
+            for &x in &b[..n] {
+                if tx.send(x).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+    let mut t = Tui {
+        s: Session::new(replay),
+        input: String::new(),
+        sel: None,
+        rows: VecDeque::new(),
+        marks: VecDeque::new(),
+        floor: -100.0,
+        info: vec!["Type /help for commands. /start begins receiving.".into()],
+    };
+    if !t.s.cfg.get("call", "").is_empty() {
+        t.start();
+    } else {
+        t.info = vec!["Set your callsign first: /call KQ4TGD, /grid FM16, then /start".into()];
+    }
+    let mut out = std::io::stdout();
+    let mut last = Instant::now() - Duration::from_secs(1);
+    'run: loop {
+        for k in keys(&rx) {
+            match k {
+                Key::CtrlC => break 'run,
+                Key::CtrlX => t.s.halt(),
+                Key::Esc => {
+                    t.sel = None;
+                    t.input.clear();
+                }
+                Key::Tab => {
+                    let next = match t.s.mode() {
+                        Mode::Ft8 => "FT4",
+                        Mode::Ft4 => "JS8",
+                        Mode::Js8 => "RTTY",
+                        Mode::Rtty => "CW",
+                        Mode::Cw => "DISPATCH",
+                        Mode::Dispatch => "SWL",
+                        Mode::Swl => "FT8",
+                    };
+                    t.set_mode(next);
+                }
+                Key::Up => {
+                    let n = t.s.lines.len();
+                    if n > 0 {
+                        t.sel = Some(t.sel.map(|i| i.saturating_sub(1)).unwrap_or(n - 1));
+                    }
+                }
+                Key::Down => {
+                    t.sel = t
+                        .sel
+                        .and_then(|i| (i + 1 < t.s.lines.len()).then_some(i + 1));
+                }
+                Key::Back => {
+                    t.input.pop();
+                }
+                Key::Char(c) => t.input.push(c),
+                Key::Enter => {
+                    let line = std::mem::take(&mut t.input);
+                    let line = line.trim();
+                    if line.starts_with('/') {
+                        if !t.command(line) {
+                            break 'run;
+                        }
+                    } else if !line.is_empty() {
+                        t.s.tx_text = line.to_string();
+                        t.s.send();
+                        t.info.clear();
+                    } else if let Some(i) = t.sel.take() {
+                        // answer the selected line
+                        t.s.clicked_line((i, false));
+                        t.input = t.s.tx_text.clone();
+                    }
+                }
+            }
+        }
+        t.s.poll();
+        dispatch_radio::update_monitor(&t.s);
+        if std::mem::take(&mut t.s.new_for_me) {
+            print!("\x07"); // bell
+        }
+        if last.elapsed() >= Duration::from_millis(120) {
+            last = Instant::now();
+            let frame = t.draw();
+            let _ = out.write_all(frame.as_bytes());
+            let _ = out.flush();
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    t.s.stop();
+    drop(raw);
+}

@@ -1,0 +1,29 @@
+# Dispatch station GUI: waterfall, FT8/JS8 decodes and transmit, on egui/eframe. Kept out of the
+# main workspace (like dispatch-radio) because eframe comes from crates.io; build it with
+#   cargo build --release --manifest-path crates/dispatch-gui/Cargo.toml
+[package]
+name = "dispatch-gui"
+description = "Dispatch HF station GUI (FT8, JS8) on a Digirig Mobile, Digirig Lite or VOX sound card"
+license = "GPL-3.0-or-later"
+version = "0.1.0-test.4"
+edition = "2021"
+authors = ["Robert Larson (KQ4TGD)"]
+
+[[bin]]
+name = "dispatch-gui"
+path = "src/main.rs"
+
+[dependencies]
+dispatch-app = { path = "../dispatch-app" }
+dispatch-core = { path = "../dispatch-core" }
+dispatch-modes = { path = "../dispatch-modes" }
+dispatch-radio = { path = "../dispatch-radio" }
+eframe = "0.36"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+
+# standalone package (excluded from ../../Cargo.toml)
+[workspace]

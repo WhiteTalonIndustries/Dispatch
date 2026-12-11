@@ -1,0 +1,5 @@
+# Dispatch: let the logged-in user key a Digirig Lite (C-Media CM108 GPIO, through hidraw).
+# Install: sudo cp 99-dispatch-digirig.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+# and unplug/replug the Digirig. (Digirig Mobile and radio USB serial ports need the user in the
+# "dialout" group instead: sudo usermod -aG dialout $USER, then log out and in.)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0d8c", MODE="0660", TAG+="uaccess"

@@ -1,0 +1,14 @@
+[package]
+name = "dispatch-cli"
+description = "Command-line encoder/decoder for the Dispatch HF text mode"
+license = "MIT"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "dispatch"
+path = "src/main.rs"
+
+[dependencies]
+dispatch-core = { path = "../dispatch-core" }

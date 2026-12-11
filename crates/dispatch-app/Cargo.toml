@@ -1,0 +1,22 @@
+[package]
+name = "dispatch-app"
+description = "Dispatch HF station: ALE engine, slot timing, simulator and command line"
+license = "GPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "dispatch-sim"
+path = "src/bin/dispatch-sim.rs"
+
+[dependencies]
+dispatch-core = { path = "../dispatch-core" }
+dispatch-modes = { path = "../dispatch-modes" }
+
+# `RUSTFLAGS="--cfg check_macos" cargo check` type-checks the macOS IOKit code on other systems.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(check_macos)"] }

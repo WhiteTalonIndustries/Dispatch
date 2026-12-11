@@ -1,0 +1,9 @@
+[package]
+name = "dispatch-core"
+description = "Dispatch HF text mode: modem, LDPC codes, text codec, frames (spec SPEC.md)"
+license = "MIT"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]

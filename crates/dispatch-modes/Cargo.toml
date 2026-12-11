@@ -1,0 +1,10 @@
+[package]
+name = "dispatch-modes"
+description = "Other HF modes for the Dispatch station: RTTY, FT8 and JS8 encode/decode"
+license = "GPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+dispatch-core = { path = "../dispatch-core" }

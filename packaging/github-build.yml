@@ -1,0 +1,80 @@
+# Copy to .github/workflows/build.yml in the repository.
+# Test builds for macOS, Linux and Windows. Runs by hand (Actions > Build > Run workflow) or on a
+# tag like v0.1.0-test.2; the packages appear under the run's Artifacts, and on a tag also as a
+# draft pre-release.
+name: Build
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build (MSVC)
+        run: |
+          cargo build --release --manifest-path crates/dispatch-gui/Cargo.toml
+          cargo build --release --manifest-path crates/dispatch-radio/Cargo.toml --bin dispatch-station
+      - name: Package
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path crates/dispatch-gui/Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          $name = "Dispatch-$ver-windows-x86_64"
+          New-Item -ItemType Directory -Force dist/$name | Out-Null
+          Copy-Item crates/dispatch-gui/target/release/dispatch-gui.exe dist/$name/Dispatch.exe
+          Copy-Item crates/dispatch-radio/target/release/dispatch-station.exe dist/$name/
+          Copy-Item packaging/README-TESTERS.md dist/$name/README.md
+          Copy-Item packaging/README-WINDOWS.txt, packaging/THIRD-PARTY-LICENSES.txt, LICENSE-MIT dist/$name/
+          Copy-Item crates/dispatch-app/LICENSE dist/$name/LICENSE
+          Copy-Item crates/dispatch-modes/LICENSE-ft8_lib dist/$name/
+          git archive --format=tar.gz -o dist/$name/dispatch-$ver-source.tar.gz HEAD
+          Compress-Archive -Path dist/$name -DestinationPath dist/$name.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*.zip
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - run: packaging/build-mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*.zip
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - run: packaging/build-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*.tar.gz
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          prerelease: true
+          files: dist/*

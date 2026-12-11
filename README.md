@@ -1,109 +1,70 @@
-# Dispatch — test build
+# Dispatch (Rust)
 
-Thanks for testing. Dispatch is a new HF text mode (64-tone MFSK with an automatic link layer)
-by KQ4TGD. The station program also works FT8, JS8 and RTTY, so you can check your setup on
-busy modes before trying Dispatch.
+Rust implementation of the Dispatch HF text mode (`../SPEC.md`).
 
-This is a **test build**: expect rough edges, and please report what you find (end of this
-page). Transmitting needs an amateur licence; you are the control operator.
-
-## What's in the package
-
-| | |
-|---|---|
-| `Dispatch.app` (macOS) / `bin/dispatch-gui` (Linux) | the window: waterfall, FT8, JS8, RTTY and Dispatch |
-| `dispatch-tui` | the same station in a terminal (macOS, Linux) |
-| `dispatch-station` | command-line tools: `devices`, `levels`, `radios`, `tune`, `tone`, `record`, ... |
-| `README.md`, licences, `SPEC.md`, source | |
-
-The window and the terminal version share settings (`~/.dispatch/gui.conf`), the log of
-everything heard and sent (`~/.dispatch/ALL.TXT`) and stored messages (`~/.dispatch/inbox.txt`).
-
-## Install
-
-**macOS (11 or later).** Unzip, move `Dispatch.app` to Applications. The app is not notarized
-by Apple, so the first time:
-- macOS 15 and later: open it, dismiss the warning, then System Settings → Privacy & Security →
-  "Dispatch was blocked" → **Open Anyway**.
-- macOS 14 and earlier: right-click (Control-click) the app → **Open** → Open.
-- Or in Terminal: `xattr -dr com.apple.quarantine /Applications/Dispatch.app`
-
-Allow **microphone** access when asked: that is how the program hears the radio. For the
-terminal tools, run them from Terminal (or iTerm/Warp) and allow that app the microphone in
-System Settings → Privacy & Security → Microphone. Copy `bin/*` somewhere on your PATH if you
-like, e.g. `sudo cp bin/* /usr/local/bin/` (same `xattr` command for them if macOS blocks them).
-
-**Linux (x86_64; glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36 and newer).**
-Unpack and run `./install.sh`. It puts the programs in `~/.local/bin` and adds a menu entry, and
-tells you about two permissions:
-- serial ports (CAT, Digirig Mobile PTT): `sudo usermod -aG dialout $USER`, then log out and in;
-- Digirig Lite PTT: `sudo cp 99-dispatch-digirig.rules /etc/udev/rules.d/ && sudo udevadm control --reload`.
-
-You need ALSA (`libasound2`), which every desktop install has. Raspberry Pi and other
-processors: build it yourself from the source (`packaging/build-linux.sh`, notes at its top).
-
-## First run
-
-1. Start Dispatch. In the **⚙ Radio** panel enter your **callsign** and **grid**.
-2. **Radio model**: choose your radio. That sets how the transmitter is keyed (Digirig PTT line,
-   CAT command or VOX) and the CAT protocol and rate, and **"Setting up the …"** shows which
-   Digirig cable and port to use and the radio settings to make (data mode, CAT rate, data
-   input). Radios with their own USB sound card (IC-7300, IC-705, FT-991A, FT-710, TS-590, ...)
-   don't need a Digirig: set **Audio in/out** to the radio's "USB Audio CODEC".
-   `dispatch-station radios` lists the radios; `dispatch-station radios ft897` shows the setup.
-3. With CAT, press **Test CAT** (it reads your frequency). **CAT tune** then sets the radio to the
-   dial frequency shown at the top for the mode and band.
-4. Press **▶ Start**. Band noise should show about **-30 dBFS** at RX (top right); set it with
-   the sound card's input level (macOS: System Settings → Sound → Input; Linux: alsamixer).
-5. Transmit level: the **TX level** slider (default -10 dBFS). Adjust it, or the radio's data
-   input level, for full power with **no ALC**. `dispatch-station tone --rig ...` sends a steady
-   tone for this.
-
-Radio in **data mode**: USB-D / DATA-U / DIG (USER-U on the FT-817/857/897). Many radios ignore
-the data jack audio in plain USB.
-
-## Frequencies (dial, USB/data)
-
-| | 40 m | 20 m |
+| Crate | Licence | Contents |
 |---|---|---|
-| FT8 | 7.074 | 14.074 |
-| JS8 | 7.078 | 14.078 |
-| RTTY | around 7.080 | around 14.080 |
-| **Dispatch** | **7.084** | **14.084** |
+| `crates/dispatch-core` | MIT | modem (GFSK modulator, sync search, drift tracking, carrier removal, noise blanker, three-pass decoder), LDPC codes, CRC, text codec v1 with the dictionary, identifiers, frames, short ALE frames and the ALE sender/responder state machines (spec 8). No dependencies, no I/O. |
+| `crates/dispatch-cli` | MIT | `dispatch` command: encode to WAV, decode WAV, write conformance results |
+| `crates/dispatch-app` | GPL-3.0-or-later | station engine (ALE procedure on 30 s UTC slots), multi-station simulator in virtual time, PTT through OS calls (serial RTS/DTR, CM108 HID), command line; binary `dispatch-sim`. No dependencies. |
+| `crates/dispatch-modes` | GPL-3.0-or-later | RTTY, CW, FT8, FT4 and JS8 encode/decode (FT8/FT4 tables from ft8_lib, MIT; JS8 from JS8Call, GPL). No dependencies. |
+| `crates/dispatch-radio` | GPL-3.0-or-later | `dispatch-station`: the station on a Digirig Mobile (PTT on serial RTS), Digirig Lite (PTT on CM108 GPIO3) or VOX. Audio via cpal, its only third-party crate, so it is built on its own; see its README. |
+| GUI (planned) | GPL-3.0-or-later | click palette, waterfall, optional FT8/JS8/RTTY decoders |
 
-Dispatch's signal is 1000-1500 Hz above the dial (7.0850-7.0855 MHz).
+The core must never depend on GPL code (spec 1.6).
 
-## What to test
+## Build (macOS)
 
-1. **Receive FT8 and JS8** for a few minutes: decodes per slot compared with WSJT-X / JS8Call,
-   and the DT column (should be within about ±0.5 s; if not, check your computer's clock).
-2. **Transmit JS8**: send `SNR?` to a station you hear well (click its line, Cmd → SNR?), and see
-   whether it answers. PSKReporter shows who heard you.
-3. **JS8 messages**: `CALL MSG text` to a JS8Call station — does it land in their inbox?
-4. **FT8 QSO**: double-click a CQ; with "FT8 auto-sequence" on, it runs the QSO.
-5. **Dispatch between two testers** (schedule a time; 7.084 or 14.084): one sends
-   `THEIRCALL your message` (an addressed message with automatic link set-up), the other has
-   **Answer Dispatch calls** on. Also try a bulletin (text without a callsign first).
-6. **The terminal version**: `dispatch-tui` (`/help` lists commands).
+Install Rust once:
 
-## Automatic operation
+    brew install rustup
+    rustup-init -y
+    source "$HOME/.cargo/env"
 
-All off by default (Radio panel, or `/auto`, `/seq`, `/beacon` in the terminal version).
-Answering queries (JS8) and Dispatch calls may run unattended under FCC 97.221(c). Beacons, FT8
-auto-sequencing and forwarding held Dispatch messages start transmissions: only use them while
-you are at the controls (locally or remotely). The window shows **AUTO TX** when it transmits
-on its own.
+Then, from this folder:
 
-## Reporting
+    cargo test --release            # unit tests, Annex C/D/F vectors, receiver on the Annex D slots,
+                                    # ALE exchange through noise at sample level
+    cargo build --release           # binaries: target/release/dispatch, target/release/dispatch-sim
+    cargo build --release --manifest-path crates/dispatch-radio/Cargo.toml   # dispatch-station
 
-Please send:
-- what you did, what happened, and what you expected;
-- your OS and version, radio, interface (Digirig Mobile/Lite, radio USB, other);
-- `~/.dispatch/ALL.TXT` (or the part around the problem), `~/.dispatch/tui.log` if you used the
-  terminal version, and screenshots;
-- for audio problems, the output of `dispatch-station devices` and `dispatch-station levels`.
+## Use
 
-Licences: Dispatch's application is GPL-3.0-or-later (LICENSE), its core MIT (LICENSE-MIT); the
-source is included. Third-party components: THIRD-PARTY-LICENSES.txt.
+    target/release/dispatch encode --from KQ4TGD --to W4ABC --text "All OK here" slot.wav
+    target/release/dispatch decode slot.wav
+    target/release/dispatch results <conformance dir> results.txt
 
-73, KQ4TGD
+`decode` accepts 16-bit WAV at 12 kHz or 48 kHz (decimated by 4), for example recordings from
+`tools/digirig_measure.py`.
+
+Simulated two-station exchange (no radio):
+
+    target/release/dispatch-sim sim --snr -14 --channel moderate
+
+Other modes from WAV files:
+
+    target/release/dispatch-sim modes encode ft8 --text "CQ KQ4TGD FM16" --freq 1234 ft8.wav
+    target/release/dispatch-sim modes decode ft8 ft8.wav
+
+On the air: `crates/dispatch-radio/README.md`.
+
+## Conformance
+
+    python3 ../tools/conformance.py generate /tmp/cf          # or: pipx run ../tools/conformance.py ...
+    target/release/dispatch results /tmp/cf /tmp/rust.txt
+    python3 ../tools/conformance.py check /tmp/cf /tmp/rust.txt
+
+## Status
+
+- Bit-exact with Annex C (text codec) and Annex D (payload, CRC, LDPC, interleaver, tones).
+- Modulator output is within 1 LSB of the Annex D reference WAV.
+- Receiver decodes the Annex D noisy slots; full conformance results: see SPEC.md 10.4.
+- Short ALE frame bit-exact with Annex F; modulator within 1 LSB of its WAV.
+- ALE procedure (`ale::Sender`, `ale::Responder`) with soft combining of repeated parts
+  (`Receiver::observe`, `Receiver::decode_llr`); whole exchanges tested at sample level.
+- Delivery statistics of the procedure (slow, see SPEC.md 8.9):
+
+      DISPATCH_ALE_SNRS=-16,-17,-18 DISPATCH_ALE_N=24 \
+        cargo test --release --test ale -- --ignored --nocapture ale_sample_level_sweep
+
+- Python only: the conformance generator and the simulators.

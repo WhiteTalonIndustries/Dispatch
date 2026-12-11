@@ -1,0 +1,18 @@
+[workspace]
+members = ["crates/dispatch-core", "crates/dispatch-cli", "crates/dispatch-app", "crates/dispatch-modes"]
+# Hardware layer (audio, serial PTT) and GUI: need crates.io, built on their own (see READMEs).
+exclude = ["crates/dispatch-radio", "crates/dispatch-gui"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["Robert Larson (KQ4TGD)"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+
+[profile.test]
+opt-level = 3
