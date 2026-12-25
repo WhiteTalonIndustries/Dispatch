@@ -7,6 +7,8 @@ FT8 tables derived from ft8_lib (MIT, LICENSE-ft8_lib) and JS8 tables and the JS
 from JS8Call (GPL-3.0).
 Report formats, coordinate conversion and TAK events derived from JS8-Tactical (S2 Underground,
 GPL-3.0). Callsign grid table from JS8-Tactical, built from FCC and US Census data (public domain).
+Map search and the choice of newest GhostMaps follow QuickSearch-TAK and GhostMaps-TAK (S2
+Underground, GPL-3.0). GhostMaps map files (CC BY-NC-SA 4.0) are downloaded by the user, not included.
 Base map from Natural Earth (public domain).
 
 Rust crates compiled into the binaries for macOS and Linux, with their licences:

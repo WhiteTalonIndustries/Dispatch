@@ -66,10 +66,10 @@ it on: "TAK map" in the Radio panel, or `/tak on` in the terminal version. TAK n
 
 ## Map
 
-"Map" in the window's top bar shows reports and stations heard. It needs no network: the base map
-(coastlines, borders, states, cities) is built in, from Natural Earth (public domain; rebuild it with
-`crates/dispatch-gui/gen/basemap.py`). Drag to move, scroll to zoom, click a mark to read it and
-address the station.
+"Map" in the window's top bar shows reports and stations heard. The base map
+(coastlines, borders, states, cities) is built in and needs no network. It is from Natural Earth
+(public domain; rebuild it with `crates/dispatch-gui/gen/basemap.py`). Drag to move, scroll to zoom,
+click a mark to read it and address the station.
 
 - **Large coloured dots** are reports; **white dots** are stations at the grid they gave on the air.
 - **Hollow dots** ("Licence addresses", off at first) are US stations that gave no grid, at their FCC
@@ -77,6 +77,21 @@ address the station.
 - The circle around a chosen mark is how far off its position may be. Marks last as long as "Markers
   last" in the Radio panel's TAK map section, 24 hours to begin with, and are not kept after Dispatch
   is closed.
+- **Search** (the box above the map) finds a callsign, a word in a report or map layer, a city, or a
+  position given as a Maidenhead grid, MGRS or lat,lon.
+
+### Map layers
+
+"Layers" adds KMZ and KML files on top of the base map. Drop a file on the window, or press the
+button under "GhostMaps" to list the maps S2 Underground publishes and download the ones you want.
+
+- Dispatch uses the internet for this only when you ask for the list or a map, through the system's
+  `curl`. Layers are kept in `~/.dispatch/layers` and then work offline. They are never transmitted
+  or sent to TAK.
+- GhostMaps files are S2 Underground's, under CC BY-NC-SA 4.0 (not for commercial use), and are not
+  part of Dispatch. They are that group's own assessments: check dates and sources.
+- Points, lines, areas and PNG icons are shown. Linked files and pictures on other servers are not
+  fetched. Files over 150 MB unpacked, and downloads over 25 MB, are refused.
 
 ## Conformance
 

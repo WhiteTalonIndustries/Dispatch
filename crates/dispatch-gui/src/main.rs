@@ -17,7 +17,10 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod crash;
+mod kml;
+mod layers;
 mod map;
+mod search;
 mod waterfall;
 
 use dispatch_app::inbox::State;
@@ -89,7 +92,7 @@ impl App {
             show_radio: s.cfg.get("call", "").is_empty(),
             show_inbox: false,
             show_map: false,
-            map: map::MapView::new(),
+            map: map::MapView::new(conf_dir().join("layers")),
             select_text: false,
             copy_all: false,
             found: None,

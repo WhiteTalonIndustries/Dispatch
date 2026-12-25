@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The map: reports and stations heard, over a built-in base map (coastlines, lakes, borders,
-//! states and cities from Natural Earth, public domain). It never uses the network.
+//! states and cities from Natural Earth, public domain) and the operator's map layers. Drawing it
+//! never uses the network.
 
+use crate::kml::Path;
+use crate::layers::Layers;
+use crate::search::{feature_uid, search, Hit, MOST};
 use dispatch_app::geo::{distance_bearing, precision_text, to_maidenhead, LatLon};
 use dispatch_app::tak::{Mark, MarkKind};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Shape, Stroke};
@@ -24,9 +28,9 @@ const SCALE: std::ops::RangeInclusive<f64> = 250.0..=4_000_000.0;
 const MAX_LAT: f64 = 85.0;
 
 /// A point on the Web Mercator world: x and y from 0 to 1, y down.
-type World = [f64; 2];
+pub type World = [f64; 2];
 
-fn project(p: LatLon) -> World {
+pub fn project(p: LatLon) -> World {
     let s = p.lat.clamp(-MAX_LAT, MAX_LAT).to_radians().sin();
     [
         p.lon / 360.0 + 0.5,
@@ -34,7 +38,7 @@ fn project(p: LatLon) -> World {
     ]
 }
 
-fn unproject(w: World) -> LatLon {
+pub fn unproject(w: World) -> LatLon {
     let y = (0.5 - w[1]) * 2.0 * std::f64::consts::PI;
     LatLon {
         lat: y.sinh().atan().to_degrees(),
@@ -44,15 +48,13 @@ fn unproject(w: World) -> LatLon {
 
 struct Line {
     layer: usize,
-    pts: Vec<World>,
-    min: World,
-    max: World,
+    path: Path,
 }
 
-struct City {
-    at: World,
-    rank: u8,
-    name: String,
+pub struct City {
+    pub at: World,
+    pub rank: u8,
+    pub name: String,
 }
 
 /// Read `data/basemap.bin` (format: gen/basemap.py). None if it is damaged.
@@ -77,18 +79,9 @@ fn load(mut d: &[u8]) -> Option<(Vec<Line>, Vec<City>)> {
         let pts = (0..n)
             .map(|_| point(&mut d))
             .collect::<Option<Vec<World>>>()?;
-        let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
-        for p in &pts {
-            for i in 0..2 {
-                min[i] = min[i].min(p[i]);
-                max[i] = max[i].max(p[i]);
-            }
-        }
         lines.push(Line {
             layer: (layer as usize).min(LINES.len() - 1),
-            pts,
-            min,
-            max,
+            path: Path::new(pts),
         });
     }
     let mut cities = Vec::new();
@@ -195,12 +188,15 @@ pub struct MapView {
     stations: bool,
     licence: bool,
     grid: bool,
-    /// The marks chosen, by uid.
+    /// The marks and layer items chosen, by uid.
     chosen: Vec<String>,
+    layers: Layers,
+    query: String,
 }
 
 impl MapView {
-    pub fn new() -> MapView {
+    /// `dir` holds the operator's map layers.
+    pub fn new(dir: std::path::PathBuf) -> MapView {
         let (lines, cities) = load(BASEMAP).unwrap_or_default();
         MapView {
             lines,
@@ -215,6 +211,8 @@ impl MapView {
             licence: false,
             grid: true,
             chosen: Vec::new(),
+            layers: Layers::new(dir),
+            query: String::new(),
         }
     }
 
@@ -252,6 +250,8 @@ impl MapView {
             self.center = project(h);
             self.placed = true;
         }
+        self.layers.poll(ui.ctx());
+        self.layers.window(ui.ctx());
         let count = |k| marks.iter().filter(|m| m.kind == k).count();
         let mut fit = false;
         ui.horizontal_wrapped(|ui| {
@@ -282,7 +282,10 @@ impl MapView {
             {
                 self.center = home.map_or(self.center, project);
             }
+            ui.toggle_value(&mut self.layers.open, "Layers")
+                .on_hover_text("Map files (KMZ, KML) shown on the map, and S2 Underground's maps");
         });
+        self.search_box(ui, marks);
         let shown: Vec<&Mark> = marks
             .iter()
             .filter(|m| match m.kind {
@@ -293,12 +296,12 @@ impl MapView {
             .collect();
 
         let mut to = None;
-        let chosen: Vec<&Mark> = shown
+        let chosen: Vec<&Mark> = marks
             .iter()
-            .copied()
             .filter(|m| self.chosen.contains(&m.uid))
             .collect();
-        if !chosen.is_empty() {
+        let any_layer = self.chosen.iter().any(|c| c.starts_with("layer|"));
+        if !chosen.is_empty() || any_layer {
             egui::Panel::bottom("map_details")
                 .resizable(true)
                 .default_size(170.0)
@@ -324,6 +327,7 @@ impl MapView {
             grid_lines(&p, &v);
         }
         self.city_names(&p, &v);
+        self.draw_layers(&p, &v);
         for m in &chosen {
             // how far off the position may be
             let at = m.place.at;
@@ -350,10 +354,12 @@ impl MapView {
                 .map(|(_, g)| g)
         };
         if resp.clicked() {
-            let hit = resp.interact_pointer_pos().and_then(near);
-            self.chosen = hit.map_or(Vec::new(), |g| {
-                g.marks.iter().map(|m| m.uid.clone()).collect()
-            });
+            if let Some(pos) = resp.interact_pointer_pos() {
+                self.chosen = near(pos).map_or(Vec::new(), |g| {
+                    g.marks.iter().map(|m| m.uid.clone()).collect()
+                });
+                self.chosen.extend(self.items_at(pos, &v));
+            }
         }
         if let Some(pos) = resp.hover_pos() {
             let at = unproject(v.world(pos));
@@ -364,7 +370,7 @@ impl MapView {
             }
             let at = rect.left_bottom() + egui::vec2(6.0, -4.0);
             boxed(&p, at, Align2::LEFT_BOTTOM, s, 11.0, Color32::LIGHT_GRAY);
-            if near(pos).is_some() {
+            if near(pos).is_some() || !self.items_at(pos, &v).is_empty() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
         }
@@ -394,30 +400,136 @@ impl MapView {
     }
 
     fn base(&self, p: &egui::Painter, v: &View) {
-        let [w, n, e, s] = v.edges();
+        let [w, _, e, _] = v.edges();
         for copy in w.floor() as i32..=e.floor() as i32 {
             let dx = copy as f64;
             for l in &self.lines {
-                if (l.layer == 3 && v.scale < 1200.0)
-                    || l.max[0] + dx < w
-                    || l.min[0] + dx > e
-                    || l.max[1] < n
-                    || l.min[1] > s
-                    || (l.max[0] - l.min[0]).max(l.max[1] - l.min[1]) * v.scale < 2.0
-                {
-                    continue;
+                if l.layer != 3 || v.scale >= 1200.0 {
+                    draw_path(p, v, &l.path, dx, Stroke::new(1.0, LINES[l.layer]));
                 }
-                // leave out points closer than a pixel or so to the one before
-                let mut pts: Vec<Pos2> = Vec::new();
-                for (i, q) in l.pts.iter().enumerate() {
-                    let s = v.screen([q[0] + dx, q[1]]);
-                    let last = i + 1 == l.pts.len();
-                    if last || pts.last().is_none_or(|a| a.distance_sq(s) > 1.5) {
-                        pts.push(s);
+            }
+        }
+    }
+
+    fn draw_layers(&self, p: &egui::Painter, v: &View) {
+        let [w, _, e, _] = v.edges();
+        let mut names: Vec<(Pos2, &str, bool)> = Vec::new();
+        for (file, l, icons) in self.layers.shown() {
+            for (i, f) in l.feats.iter().enumerate() {
+                let picked = || self.chosen.contains(&feature_uid(file, i));
+                let [r, g, b, a] = f.color;
+                let col = Color32::from_rgba_unmultiplied(r, g, b, a);
+                for path in &f.lines {
+                    let width = if picked() { f.width + 2.0 } else { f.width };
+                    for copy in w.floor() as i32..=e.floor() as i32 {
+                        draw_path(p, v, path, copy as f64, Stroke::new(width, col));
                     }
                 }
-                p.add(Shape::line(pts, Stroke::new(1.0, LINES[l.layer])));
+                for q in &f.points {
+                    let at = v.screen(v.nearest(*q));
+                    if !v.rect.expand(16.0).contains(at) {
+                        continue;
+                    }
+                    match f.icon.and_then(|i| icons.get(i)) {
+                        Some(t) => {
+                            // KML icons are 32 pixels at scale 1; keep them small enough to
+                            // see the map
+                            let size = t.size_vec2();
+                            let px = (12.0 * f.icon_scale).clamp(12.0, 26.0);
+                            let size = size * (px / size.max_elem().max(1.0));
+                            let uv = Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0));
+                            let r = Rect::from_center_size(at, size);
+                            p.image(t.id(), r, uv, Color32::WHITE);
+                        }
+                        None => {
+                            p.circle_filled(at, 4.0, col);
+                            p.circle_stroke(at, 4.0, Stroke::new(1.0, Color32::BLACK));
+                        }
+                    }
+                    let on = picked();
+                    if on {
+                        p.circle_stroke(at, 15.0, Stroke::new(2.0, Color32::WHITE));
+                    }
+                    names.push((at, &f.name, on));
+                }
             }
+        }
+        // names only when there is room for them, or for what was chosen
+        let few = names.len() <= 40;
+        for (at, name, _) in names.iter().filter(|n| few || n.2).take(60) {
+            let short: String = name.chars().take(40).collect();
+            let at = *at + egui::vec2(14.0, 0.0);
+            boxed(p, at, Align2::LEFT_CENTER, short, 10.0, Color32::LIGHT_GRAY);
+        }
+    }
+
+    /// The layer items at a place on the screen: points, else lines passing close by.
+    fn items_at(&self, pos: Pos2, v: &View) -> Vec<String> {
+        let (mut points, mut lines) = (Vec::new(), Vec::new());
+        for (file, l, _) in self.layers.shown() {
+            for (i, f) in l.feats.iter().enumerate() {
+                let hit = |q: &World| v.screen(v.nearest(*q)).distance(pos) < 11.0;
+                if f.points.iter().any(hit) {
+                    points.push(feature_uid(file, i));
+                } else if f.lines.iter().any(|l| near_path(l, pos, v)) {
+                    lines.push(feature_uid(file, i));
+                }
+            }
+        }
+        if points.is_empty() {
+            points = lines;
+        }
+        points.truncate(100);
+        points
+    }
+
+    fn search_box(&mut self, ui: &mut egui::Ui, marks: &[Mark]) {
+        let mut first = false;
+        ui.horizontal(|ui| {
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut self.query)
+                    .desired_width((ui.available_width() - 60.0).max(120.0))
+                    .hint_text("Find a callsign, word, city, grid, MGRS or lat,lon"),
+            );
+            first = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if !self.query.is_empty() && ui.button("Clear").clicked() {
+                self.query.clear();
+            }
+        });
+        if self.query.trim().is_empty() {
+            return;
+        }
+        let layers = self.layers.shown().map(|(f, l, _)| (f, l));
+        let hits = search(&self.query, marks, layers, &self.cities, self.center);
+        let mut go: Option<&Hit> = hits.first().filter(|_| first);
+        egui::ScrollArea::vertical()
+            .id_salt("map_hits")
+            .auto_shrink([false, true])
+            .max_height(150.0)
+            .show(ui, |ui| {
+                if hits.is_empty() {
+                    ui.label(RichText::new("Nothing found").weak());
+                }
+                for h in &hits {
+                    let title: String = h.title.chars().take(50).collect();
+                    let kind: String = h.kind.chars().take(60).collect();
+                    let r = ui.horizontal(|ui| {
+                        let r = ui.selectable_label(false, title);
+                        ui.add(egui::Label::new(RichText::new(kind).weak()).truncate());
+                        r
+                    });
+                    if r.inner.clicked() {
+                        go = Some(h);
+                    }
+                }
+                if hits.len() == MOST {
+                    ui.label(RichText::new("More were found: add a word").weak());
+                }
+            });
+        if let Some(h) = go {
+            self.center = h.at;
+            self.scale = h.scale;
+            self.chosen = h.uid.iter().cloned().collect();
         }
     }
 
@@ -492,12 +604,81 @@ impl MapView {
                 if v.len() > 30 {
                     ui.label(format!("and {} more: zoom in", v.len() - 30));
                 }
+                let items = self.layers.shown().flat_map(|(file, l, _)| {
+                    let picked = |i| self.chosen.contains(&feature_uid(file, i));
+                    let feats = l.feats.iter().enumerate();
+                    feats
+                        .filter(move |(i, _)| picked(*i))
+                        .map(move |(_, f)| (l, f))
+                });
+                for (n, (l, f)) in items.take(30).enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(&f.name).strong());
+                        if n == 0 && v.is_empty() && ui.small_button("Close").clicked() {
+                            close = true;
+                        }
+                    });
+                    let from = match f.folder.as_str() {
+                        "" => l.name.clone(),
+                        d if d == l.name => l.name.clone(),
+                        d => format!("{}: {d}", l.name),
+                    };
+                    ui.label(RichText::new(from).weak());
+                    ui.label(&f.text);
+                    ui.add_space(6.0);
+                }
             });
         if close {
             self.chosen.clear();
         }
         to
     }
+}
+
+/// Draw a line on the copy of the world `dx` to the east, if it is in view.
+fn draw_path(p: &egui::Painter, v: &View, l: &Path, dx: f64, stroke: Stroke) {
+    let [w, n, e, s] = v.edges();
+    if l.max[0] + dx < w
+        || l.min[0] + dx > e
+        || l.max[1] < n
+        || l.min[1] > s
+        || (l.max[0] - l.min[0]).max(l.max[1] - l.min[1]) * v.scale < 2.0
+    {
+        return;
+    }
+    // leave out points closer than a pixel or so to the one before
+    let mut pts: Vec<Pos2> = Vec::new();
+    for (i, q) in l.pts.iter().enumerate() {
+        let s = v.screen([q[0] + dx, q[1]]);
+        let last = i + 1 == l.pts.len();
+        if last || pts.last().is_none_or(|a| a.distance_sq(s) > 1.5) {
+            pts.push(s);
+        }
+    }
+    p.add(Shape::line(pts, stroke));
+}
+
+/// Does a line pass within a few pixels of `pos`?
+fn near_path(l: &Path, pos: Pos2, v: &View) -> bool {
+    const NEAR: f32 = 6.0;
+    let at = v.world(pos);
+    let slack = NEAR as f64 / v.scale;
+    // the copy of the world under the pointer
+    let dx = (at[0] - (l.min[0] + l.max[0]) / 2.0).round();
+    if at[0] < l.min[0] + dx - slack
+        || at[0] > l.max[0] + dx + slack
+        || at[1] < l.min[1] - slack
+        || at[1] > l.max[1] + slack
+    {
+        return false;
+    }
+    let on = |q: &World| v.screen([q[0] + dx, q[1]]);
+    l.pts.windows(2).any(|w| {
+        let (a, b) = (on(&w[0]), on(&w[1]));
+        let d = b - a;
+        let t = ((pos - a).dot(d) / d.length_sq().max(1e-6)).clamp(0.0, 1.0);
+        (a + d * t).distance(pos) < NEAR
+    })
 }
 
 /// Text on a dark box, readable over the map.
@@ -675,7 +856,7 @@ mod tests {
 
     #[test]
     fn fit_goes_the_short_way_across_the_date_line() {
-        let mut m = MapView::new();
+        let mut m = MapView::new(std::env::temp_dir().join("dispatch-no-layers"));
         let ll = |lon| LatLon { lat: 0.0, lon };
         m.fit(&[ll(179.0), ll(-179.0)], egui::vec2(400.0, 300.0));
         assert!((m.center[0].rem_euclid(1.0) - 0.0).abs() < 1e-9 || m.center[0] == 1.0);

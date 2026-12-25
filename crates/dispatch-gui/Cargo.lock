@@ -863,6 +863,9 @@ dependencies = [
  "dispatch-modes",
  "dispatch-radio",
  "eframe",
+ "flate2",
+ "image",
+ "quick-xml",
 ]
 
 [[package]]
