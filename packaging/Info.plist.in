@@ -22,6 +22,8 @@
     <true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>Dispatch receives your radio's audio through the sound card (Digirig or the radio's USB audio).</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Dispatch can send reports it hears to TAK devices on your network, if you turn that on.</string>
     <key>NSHumanReadableCopyright</key>
     <string>Copyright (C) 2026 Robert Larson (KQ4TGD). GPL-3.0-or-later.</string>
 </dict>

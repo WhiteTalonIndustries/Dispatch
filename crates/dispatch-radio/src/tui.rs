@@ -31,6 +31,8 @@ const HELP: &str = "\
 /beacon MIN  (0 = off; needs you present)    /call X  /grid X  /groups @A,@B  /info TEXT
 /rig auto|digirig-mobile|digirig-lite|cat|vox   /in NAME   /out NAME   /level DBFS
 /inbox   list messages     /read N   /del N     /clear   clear the screen log
+/report [N]  start a report (#CHECKIN, #SITREP, ...) with your grid and the time
+/tak on|off|test|remove   reports heard go to TAK maps   /tak HOST:PORT|all   /tak stations on|off
 /radio [ID]  choose your radio, or list them; shows how to connect and set it up
 /tune   set the radio by CAT    /cattest   read its frequency    /quit   (Ctrl-C)
 /freq [MHZ|preset|read]  show or set the dial (read: take the radio's by CAT)
@@ -402,7 +404,7 @@ impl Tui {
             "/halt" => self.s.halt(),
             "/cq" => {
                 let call = self.s.cfg.get("call", "");
-                let grid = self.s.cfg.get("grid", "");
+                let grid = dispatch_app::op::grid4(&self.s.cfg.get("grid", ""));
                 self.s.tx_text = match self.s.mode() {
                     Mode::Ft8 | Mode::Ft4 => format!("CQ {call} {grid}"),
                     Mode::Js8 => "CQ CQ CQ".into(),
@@ -488,6 +490,42 @@ impl Tui {
                         self.s.with_inbox(|ib| ib.set_state(id, State::Read));
                     } else {
                         self.s.with_inbox(|ib| ib.delete(id));
+                    }
+                }
+            }
+            "/tak" => {
+                match arg {
+                    "" => {}
+                    "on" | "off" => self.flag("tak", arg),
+                    "test" => self.s.tak_test(),
+                    "remove" => self.s.tak_remove(),
+                    "stations on" => self.flag("tak_stations", "on"),
+                    "stations off" => self.flag("tak_stations", "off"),
+                    addr => {
+                        let addr = if addr == "all" { "" } else { addr };
+                        self.s.cfg.set("tak_addr", addr);
+                        self.s.cfg.save();
+                    }
+                }
+                let t = self.s.tak_settings();
+                let on = if t.on { "on" } else { "off" };
+                self.info = vec![format!("TAK {on}, to {}; {}", t.addr, self.s.tak.status())];
+            }
+            "/report" => {
+                let menu = dispatch_app::report::MENU;
+                match arg.parse::<usize>().ok().and_then(|n| menu.get(n.wrapping_sub(1))) {
+                    Some((_, tag, status)) => {
+                        self.s.start_report(tag, status);
+                        self.info = vec![format!("ready: {}", self.s.tx_text)];
+                    }
+                    None => {
+                        self.info = vec!["/report N starts a report:".into()];
+                        let all: Vec<String> = menu
+                            .iter()
+                            .enumerate()
+                            .map(|(i, m)| format!("{}={}", i + 1, m.0))
+                            .collect();
+                        self.info.extend(all.chunks(4).map(|c| c.join("   ")));
                     }
                 }
             }

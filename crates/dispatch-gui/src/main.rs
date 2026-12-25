@@ -17,6 +17,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod crash;
+mod map;
 mod waterfall;
 
 use dispatch_app::inbox::State;
@@ -38,6 +39,8 @@ struct App {
     wf: Waterfall,
     show_radio: bool,
     show_inbox: bool,
+    show_map: bool,
+    map: map::MapView,
     /// Decode list: select-and-copy text instead of click-to-reply.
     select_text: bool,
     /// Copy the whole decode list on the next frame.
@@ -85,6 +88,8 @@ impl App {
         App {
             show_radio: s.cfg.get("call", "").is_empty(),
             show_inbox: false,
+            show_map: false,
+            map: map::MapView::new(),
             select_text: false,
             copy_all: false,
             found: None,
@@ -453,6 +458,8 @@ impl App {
             };
             ui.toggle_value(&mut self.show_inbox, label)
                 .on_hover_text("Stored messages");
+            ui.toggle_value(&mut self.show_map, "Map")
+                .on_hover_text("Reports and stations heard, on a map (works offline)");
             if self.transmitting && self.status.contains("[auto]") {
                 ui.label(
                     RichText::new(" AUTO TX ")
@@ -852,6 +859,7 @@ impl App {
                 ui.end_row();
             }
         });
+        changed |= self.tak_section(ui);
         ui.separator();
         ui.label(
             RichText::new(format!("Log: {}", conf_dir().join("ALL.TXT").display()))
@@ -892,7 +900,7 @@ impl App {
             ui.label("TX");
             let r = ui.add(
                 egui::TextEdit::singleline(&mut self.tx_text)
-                    .desired_width((ui.available_width() - 520.0).max(200.0))
+                    .desired_width((ui.available_width() - 600.0).max(200.0))
                     .font(egui::TextStyle::Monospace)
                     .hint_text(match mode {
                         Mode::Ft8 | Mode::Ft4 => "click a decode to answer it, or press CQ",
@@ -911,7 +919,9 @@ impl App {
             if mode != Mode::Dispatch && ui.button("CQ").clicked() {
                 let call = self.cfg.get("call", "");
                 self.tx_text = match mode {
-                    Mode::Ft8 | Mode::Ft4 => format!("CQ {call} {}", self.cfg.get("grid", "")),
+                    Mode::Ft8 | Mode::Ft4 => {
+                        format!("CQ {call} {}", op::grid4(&self.cfg.get("grid", "")))
+                    },
                     Mode::Js8 => "CQ CQ CQ".into(),
                     Mode::Cw => format!("CQ CQ CQ DE {call} {call} K"),
                     _ => format!("CQ CQ CQ DE {call} {call} {call} PSE K"),
@@ -924,6 +934,9 @@ impl App {
                 self.js8_menus(ui);
             }
             self.saved_menu(ui);
+            if matches!(mode, Mode::Js8 | Mode::Dispatch) {
+                self.report_menu(ui);
+            }
             let tx = ui.add_enabled(
                 self.engine.is_some(),
                 egui::Button::new(RichText::new("Send").strong()),
@@ -1112,6 +1125,104 @@ impl App {
         if let Some(m) = pick {
             self.tx_text = m.replace("{DX}", &self.dx).trim().to_string();
         }
+    }
+
+    /// Structured reports, with our grid and the time filled in.
+    fn report_menu(&mut self, ui: &mut egui::Ui) {
+        egui::ComboBox::from_id_salt("report")
+            .selected_text("Report")
+            .width(70.0)
+            .show_ui(ui, |ui| {
+                for (name, tag, status) in dispatch_app::report::MENU {
+                    if ui.selectable_label(false, *name).clicked() {
+                        self.s.start_report(tag, status);
+                    }
+                }
+            })
+            .response
+            .on_hover_text(
+                "Start a report with your grid and the time; fill in the rest. Fields left empty \
+                 are not sent. A callsign or @group already typed is kept.",
+            );
+    }
+
+    /// Sending reports heard to a TAK map.
+    fn tak_section(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        ui.separator();
+        ui.heading("TAK map");
+        for (k, label, tip) in [
+            (
+                "tak",
+                "Send reports heard to TAK",
+                "Reports (#CHECKIN, #SITREP, #SPOT, ...) heard on JS8 and Dispatch become markers in \
+                 ATAK and WinTAK, at the location in the report or the grid the sender last gave on the air.",
+            ),
+            (
+                "tak_stations",
+                "Also stations heard",
+                "Every station that gives its grid (FT8, FT4, JS8, Dispatch) becomes a white marker. \
+                 On a busy band that is hundreds.",
+            ),
+        ] {
+            let mut on = self.cfg.get(k, "0") == "1";
+            if ui.checkbox(&mut on, label).on_hover_text(tip).changed() {
+                self.cfg.set(k, if on { "1" } else { "0" });
+                changed = true;
+            }
+        }
+        ui.horizontal(|ui| {
+            ui.label("Send to");
+            let mut v = self.cfg.get("tak_addr", "");
+            let r = ui
+                .add(
+                    egui::TextEdit::singleline(&mut v)
+                        .desired_width(150.0)
+                        .hint_text("everyone on this network"),
+                )
+                .on_hover_text(
+                    "Empty: every TAK device on this network (multicast 239.2.3.1:6969). Or one \
+                     device's address, such as 192.168.1.20:4242, with a UDP input on that port.",
+                );
+            if r.changed() {
+                self.cfg.set("tak_addr", v.trim());
+                changed = true;
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Markers last");
+            let mut h = self.s.tak_settings().hours;
+            if ui
+                .add(
+                    egui::DragValue::new(&mut h)
+                        .range(1.0..=168.0)
+                        .fixed_decimals(0)
+                        .suffix(" h"),
+                )
+                .changed()
+            {
+                self.cfg.set("tak_hours", format!("{h:.0}"));
+                changed = true;
+            }
+        });
+        ui.horizontal(|ui| {
+            if ui
+                .button("Test")
+                .on_hover_text("Send a marker at your grid; it goes stale after 5 minutes")
+                .clicked()
+            {
+                self.s.tak_test();
+            }
+            if ui
+                .button("Remove my markers")
+                .on_hover_text("Delete every marker Dispatch sent, on all the TAK maps that got them")
+                .clicked()
+            {
+                self.s.tak_remove();
+            }
+        });
+        ui.label(RichText::new(self.s.tak.status()).small().weak());
+        changed
     }
 
     /// The message store: messages for us, and messages held for others.
@@ -1434,6 +1545,21 @@ impl eframe::App for App {
                         .auto_shrink([false, false])
                         .show(ui, |ui| self.radio_panel(ui))
                 });
+        }
+        if self.show_map {
+            let hours = self.s.tak_settings().hours;
+            let marks = self.s.tak.marks(hours, utc());
+            let home = dispatch_app::geo::maidenhead(&self.s.cfg.get("grid", ""));
+            let most = (ui.available_width() - 360.0).max(300.0);
+            let to = egui::Panel::right("map")
+                .resizable(true)
+                .default_size(480.0f32.min(most))
+                .size_range(300.0..=most)
+                .show(ui, |ui| self.map.show(ui, &marks, home.map(|p| p.at)))
+                .inner;
+            if let Some(call) = to {
+                self.s.address(&call);
+            }
         }
         egui::CentralPanel::default().show(ui, |ui| {
             let h = (ui.available_height() * 0.42).clamp(140.0, 420.0);

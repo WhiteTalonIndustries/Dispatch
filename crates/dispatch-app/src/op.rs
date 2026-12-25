@@ -319,7 +319,7 @@ pub fn frames(s: &Settings, text: &str, hash: &mut ft8::CallHash) -> Result<Vec<
             if s.mycall.trim().is_empty() {
                 return Err("set your callsign first".into());
             }
-            js8::message::build(&s.mycall, &s.grid, text)?
+            js8::message::build(&s.mycall, &grid4(&s.grid), text)?
                 .iter()
                 .map(|(f, t)| Ok(js8::modulate(&js8::tones(f, *t)?, s.tx_hz)))
                 .collect()
@@ -699,7 +699,7 @@ fn run_slots(tap: &mut Tap, sh: &Arc<Mutex<Shared>>, stop: &AtomicBool) {
                         ..Default::default()
                     },
                     _ => TxRequest {
-                        text: format!("CQ {} {}", settings.mycall, settings.grid)
+                        text: format!("CQ {} {}", settings.mycall, grid4(&settings.grid))
                             .trim()
                             .to_string(),
                         auto: true,
@@ -1168,6 +1168,16 @@ pub fn is_grid(w: &str) -> bool {
         && w != "RR73"
 }
 
+/// The 4-character square of a locator: all that FT8 and FT4 messages, and JS8 heartbeats and
+/// CQs, can carry.
+pub fn grid4(grid: &str) -> String {
+    grid.trim()
+        .chars()
+        .take(4)
+        .collect::<String>()
+        .to_ascii_uppercase()
+}
+
 fn report(snr_db: f64) -> String {
     format!("{:+03}", snr_db.round().clamp(-30.0, 49.0) as i32)
 }
@@ -1178,7 +1188,7 @@ fn report(snr_db: f64) -> String {
 /// Returns (the other station, the message), or None (our own message, 73, nothing to reply).
 pub fn ft8_reply(text: &str, mycall: &str, mygrid: &str, snr_db: f64) -> Option<(String, String)> {
     let me = mycall.trim().to_ascii_uppercase();
-    let grid = mygrid.trim().to_ascii_uppercase();
+    let grid = grid4(mygrid);
     let w: Vec<&str> = text.split_whitespace().collect();
     let first = *w.first()?;
     let msg = |dx: &str, tail: String| {
@@ -1769,6 +1779,9 @@ mod tests {
         assert_eq!(r("KQ4TGD K1ABC 73", 0.0), None);
         assert_eq!(r("W1AW K1ABC -05", 0.0).unwrap(), "K1ABC KQ4TGD FM16");
         assert_eq!(r("CQ KQ4TGD FM16", 0.0), None);
+        // a 6-character grid setting is cut to what FT8 can carry
+        let six = ft8_reply("CQ K1ABC FN42", "KQ4TGD", "fm16dv", 0.0);
+        assert_eq!(six.unwrap().1, "K1ABC KQ4TGD FM16");
         for t in [
             "K1ABC KQ4TGD FM16",
             "K1ABC KQ4TGD -07",

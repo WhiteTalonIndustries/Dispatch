@@ -48,6 +48,36 @@ Other modes from WAV files:
 
 On the air: `crates/dispatch-radio/README.md`.
 
+## Reports on a TAK map
+
+Reports heard on JS8 and Dispatch can appear as markers in ATAK or WinTAK. It is off until you turn
+it on: "TAK map" in the Radio panel, or `/tak on` in the terminal version. TAK needs no plugin.
+
+- **Reports** use JS8-Tactical's format, for example `#CHECKIN S:NEED L:EM83KX N:WATER FOR 4`. The
+  Report menu (`/report`) starts one with your grid and the time. Tags: CHECKIN, SITREP, SPOT,
+  SALUTE, POSREP, JAM, WX.
+- **Where the marker goes:** the report's `L:` field (Maidenhead, MGRS or lat,lon), else the grid
+  its sender last gave on the air since Dispatch was started. With neither, it is not sent. The
+  marker shows its error radius: a 4-character grid is about 100 km either way, 6 characters about
+  5 km, so set a 6-character grid in the Radio panel.
+- **Where it is sent:** every TAK device on the local network (UDP multicast 239.2.3.1:6969), or one
+  address with a UDP input, such as `192.168.1.20:4242`. TAK Server over TLS is not supported yet.
+- Anyone can transmit under any callsign, and markers say so.
+
+## Map
+
+"Map" in the window's top bar shows reports and stations heard. It needs no network: the base map
+(coastlines, borders, states, cities) is built in, from Natural Earth (public domain; rebuild it with
+`crates/dispatch-gui/gen/basemap.py`). Drag to move, scroll to zoom, click a mark to read it and
+address the station.
+
+- **Large coloured dots** are reports; **white dots** are stations at the grid they gave on the air.
+- **Hollow dots** ("Licence addresses", off at first) are US stations that gave no grid, at their FCC
+  licence address. They are approximate, may be wrong, and are never sent to TAK.
+- The circle around a chosen mark is how far off its position may be. Marks last as long as "Markers
+  last" in the Radio panel's TAK map section, 24 hours to begin with, and are not kept after Dispatch
+  is closed.
+
 ## Conformance
 
     python3 ../tools/conformance.py generate /tmp/cf          # or: pipx run ../tools/conformance.py ...

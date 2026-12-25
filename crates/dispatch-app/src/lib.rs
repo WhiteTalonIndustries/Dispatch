@@ -12,8 +12,10 @@
 
 pub mod air;
 pub mod auto;
+pub mod callgrid;
 pub mod cat;
 pub mod cli;
+pub mod geo;
 pub mod inbox;
 pub mod js8msg;
 pub mod modes;
@@ -22,6 +24,8 @@ pub mod ptt;
 pub mod radios;
 pub mod rec;
 pub mod replay;
+pub mod report;
 pub mod session;
 pub mod sim;
 pub mod station;
+pub mod tak;

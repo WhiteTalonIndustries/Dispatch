@@ -856,7 +856,7 @@ version = "0.1.0"
 
 [[package]]
 name = "dispatch-gui"
-version = "0.1.0-test.4"
+version = "0.1.0"
 dependencies = [
  "dispatch-app",
  "dispatch-core",
@@ -874,7 +874,7 @@ dependencies = [
 
 [[package]]
 name = "dispatch-radio"
-version = "0.1.0-test.4"
+version = "0.1.0"
 dependencies = [
  "cpal",
  "dispatch-app",

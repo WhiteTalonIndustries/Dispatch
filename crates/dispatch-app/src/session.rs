@@ -9,6 +9,7 @@
 use crate::air::Air;
 use crate::cat;
 use crate::op::{self, Engine, Event, Heard, Mode, Settings, Shared, TxRequest};
+use crate::tak::{Tak, TakSettings, MESH};
 use dispatch_modes::js8::message::is_target;
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -231,6 +232,8 @@ pub struct Session {
     pub rec: Option<Arc<crate::rec::Recorder>>,
     /// CW: the speed being received, words per minute.
     pub cw_rx_wpm: f64,
+    /// Reports heard, for the TAK map.
+    pub tak: Tak,
 }
 impl Session {
     pub fn new(replay: Vec<String>) -> Session {
@@ -265,6 +268,7 @@ impl Session {
             wf_out: Vec::new(),
             rec: None,
             cw_rx_wpm: 0.0,
+            tak: Tak::new(Some(conf_dir().join("tak-sent.txt"))),
         }
     }
 
@@ -366,6 +370,21 @@ impl Session {
             _ => text.as_str(),
         };
         self.tx_text = format!("{to} {rest}");
+    }
+
+    /// Address a station chosen on the map: ready to call it in the current mode, not sent.
+    pub fn address(&mut self, call: &str) {
+        self.dx = call.to_string();
+        match self.mode() {
+            Mode::Ft8 | Mode::Ft4 => {
+                let me = self.cfg.get("call", "");
+                let grid = op::grid4(&self.cfg.get("grid", ""));
+                self.tx_text = format!("{call} {me} {grid}").trim().to_string();
+            }
+            Mode::Js8 | Mode::Dispatch => self.set_addressee(call),
+            Mode::Rtty | Mode::Cw | Mode::Swl => {}
+        }
+        self.status = format!("{call} chosen on the map");
     }
 
     /// The radio's dial: a frequency the operator set (`freq`), else the mode's preset for the
@@ -613,7 +632,19 @@ impl Session {
         self.transmitting = transmitting;
         self.level_dbfs = level;
         for e in events {
+            match &e {
+                Event::Decode(h) if h.mode.is_ftx() => self.tak.on_ftx(h),
+                Event::Js8(m) => self.tak.on_js8(m),
+                Event::Station { t, ev } => self.tak.on_dispatch(*t, ev),
+                _ => {}
+            }
             self.event(e);
+        }
+        let s = self.tak_settings();
+        self.tak.prune(s.hours, utc());
+        // recordings being replayed are not news: keep them off other people's maps
+        if self.replay.is_empty() {
+            self.tak.sync(&s, utc());
         }
         if !running && self.engine.is_some() {
             self.engine = None;
@@ -820,8 +851,59 @@ impl Session {
         }
     }
 
+    /// Where reports go on a TAK map (the "TAK map" part of the Radio panel).
+    pub fn tak_settings(&self) -> TakSettings {
+        let addr = self.cfg.get("tak_addr", "");
+        let addr = addr.trim();
+        TakSettings {
+            on: self.cfg.get("tak", "0") == "1",
+            addr: if addr.is_empty() {
+                MESH.to_string()
+            } else if addr.contains(':') {
+                addr.to_string()
+            } else {
+                format!("{addr}:4242") // ATAK's usual UDP input
+            },
+            stations: self.cfg.get("tak_stations", "0") == "1",
+            hours: self
+                .cfg
+                .get("tak_hours", "24")
+                .parse()
+                .unwrap_or(24.0f64)
+                .clamp(1.0, 168.0),
+        }
+    }
+
+    /// Send TAK a test marker at our grid.
+    pub fn tak_test(&mut self) {
+        let s = self.tak_settings();
+        let grid = self.cfg.get("grid", "");
+        self.status = match self.tak.test(&s, &grid, utc()) {
+            Ok(()) => format!("TAK test marker sent to {}", s.addr),
+            Err(e) => format!("TAK: {e}"),
+        };
+    }
+
+    /// Take our markers off the TAK maps.
+    pub fn tak_remove(&mut self) {
+        let s = self.tak_settings();
+        let n = self.tak.remove_all(&s, utc());
+        self.status = format!("TAK: asked {} to remove {n} marker(s)", s.addr);
+    }
+
+    /// Start a report (see `report::MENU`), keeping the station or group it is addressed to.
+    pub fn start_report(&mut self, tag: &str, status: &str) {
+        let r = crate::report::template(tag, status, &self.cfg.get("grid", ""), utc());
+        let to = self.tx_text.split_whitespace().next().unwrap_or("");
+        self.tx_text = if op::is_call(to) || to.starts_with('@') {
+            format!("{to} {r}")
+        } else {
+            r
+        };
+    }
+
     pub fn send(&mut self) {
-        let text = self.tx_text.trim().to_ascii_uppercase();
+        let text = crate::report::tidy(&self.tx_text.trim().to_ascii_uppercase());
         if text.is_empty() {
             return;
         }
