@@ -1367,7 +1367,7 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-            got.contains("K1ABC K")
+            got.contains("K1ABC K1ABC K")
         });
         assert!(got.contains("DE K1ABC K1ABC K"), "{got:?}");
         let wpm = eb.shared().lock().unwrap().cw_rx_wpm;
