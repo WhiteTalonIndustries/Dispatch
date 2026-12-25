@@ -15,6 +15,7 @@ pub mod auto;
 pub mod callgrid;
 pub mod cat;
 pub mod cli;
+pub mod cot;
 pub mod geo;
 pub mod inbox;
 pub mod js8msg;

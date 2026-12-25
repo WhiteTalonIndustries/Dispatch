@@ -64,6 +64,21 @@ it on: "TAK map" in the Radio panel, or `/tak on` in the terminal version. TAK n
   address with a UDP input, such as `192.168.1.20:4242`. TAK Server over TLS is not supported yet.
 - Anyone can transmit under any callsign, and markers say so.
 
+### Markers from TAK devices
+
+"Show TAK devices' markers on my map" in the Radio panel (`/tak receive on` and `/tak list` in the
+terminal version) puts what ATAK and WinTAK users share on Dispatch's own map: people, markers,
+routes, circles and other drawings. It is off until you turn it on.
+
+- Dispatch listens on UDP port 6969: to everyone's multicast (239.2.3.1), and to anything sent to
+  this computer. TAK Server is not supported yet.
+- What is received is only shown. It is never transmitted, sent on or saved, and goes when the
+  sender deletes it, when it goes stale, or when Dispatch is closed.
+- **Hazard zones**, such as those from the HAZ and Blast plugins, are drawn as the sender drew them.
+  Dispatch doesn't work them out or check them, and a lost packet can leave one out: use the plugin
+  itself for decisions about safety.
+- TAK on a local network has no passwords. Anyone on it can send, move or delete these markers.
+
 ## Map
 
 "Map" in the window's top bar shows reports and stations heard. The base map
@@ -72,6 +87,7 @@ it on: "TAK map" in the Radio panel, or `/tak on` in the terminal version. TAK n
 click a mark to read it and address the station.
 
 - **Large coloured dots** are reports; **white dots** are stations at the grid they gave on the air.
+- **Diamonds** and outlines are from TAK devices, if you turned that on.
 - **Hollow dots** ("Licence addresses", off at first) are US stations that gave no grid, at their FCC
   licence address. They are approximate, may be wrong, and are never sent to TAK.
 - The circle around a chosen mark is how far off its position may be. Marks last as long as "Markers

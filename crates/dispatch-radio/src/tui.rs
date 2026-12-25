@@ -33,6 +33,7 @@ const HELP: &str = "\
 /inbox   list messages     /read N   /del N     /clear   clear the screen log
 /report [N]  start a report (#CHECKIN, #SITREP, ...) with your grid and the time
 /tak on|off|test|remove   reports heard go to TAK maps   /tak HOST:PORT|all   /tak stations on|off
+/tak receive on|off   take markers from TAK devices   /tak list   show them, nearest first
 /radio [ID]  choose your radio, or list them; shows how to connect and set it up
 /tune   set the radio by CAT    /cattest   read its frequency    /quit   (Ctrl-C)
 /freq [MHZ|preset|read]  show or set the dial (read: take the radio's by CAT)
@@ -249,6 +250,31 @@ impl Tui {
         self.s.cfg.set(key, if on { "1" } else { "0" });
         self.s.cfg.save();
         self.info = vec![format!("{key} {}", if on { "on" } else { "off" })];
+    }
+
+    /// Markers received from TAK devices, nearest first.
+    fn tak_list(&mut self) -> bool {
+        use dispatch_app::geo;
+        let home = geo::maidenhead(&self.s.cfg.get("grid", ""));
+        let mut v: Vec<(f64, String)> = self
+            .s
+            .tak
+            .received()
+            .map(|m| {
+                let grid = geo::to_maidenhead(m.place.at, 6);
+                let way = home.map(|h| geo::distance_bearing(h.at, m.place.at));
+                let far = way.map_or(String::new(), |(km, deg)| format!("  {km:.0} km at {deg:.0}"));
+                let what = m.text.lines().next().unwrap_or("");
+                (way.map_or(0.0, |w| w.0), format!("{grid}{far}  {}: {what}", m.call))
+            })
+            .collect();
+        v.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        self.info = vec![match self.s.tak.receive_status() {
+            s if s.is_empty() => "TAK: not receiving (/tak receive on)".into(),
+            s => format!("TAK: {s}"),
+        }];
+        self.info.extend(v.into_iter().map(|l| l.1).take(20));
+        true
     }
 
     fn line_heard(&self, n: usize) -> Option<usize> {
@@ -499,6 +525,9 @@ impl Tui {
                     "on" | "off" => self.flag("tak", arg),
                     "test" => self.s.tak_test(),
                     "remove" => self.s.tak_remove(),
+                    "receive on" => self.flag("tak_in", "on"),
+                    "receive off" => self.flag("tak_in", "off"),
+                    "list" => return self.tak_list(),
                     "stations on" => self.flag("tak_stations", "on"),
                     "stations off" => self.flag("tak_stations", "off"),
                     addr => {
@@ -510,6 +539,10 @@ impl Tui {
                 let t = self.s.tak_settings();
                 let on = if t.on { "on" } else { "off" };
                 self.info = vec![format!("TAK {on}, to {}; {}", t.addr, self.s.tak.status())];
+                if self.s.cfg.get("tak_in", "0") == "1" {
+                    self.s.tak.receive(true, utc());
+                    self.info.push(format!("Receiving: {}", self.s.tak.receive_status()));
+                }
             }
             "/report" => {
                 let menu = dispatch_app::report::MENU;

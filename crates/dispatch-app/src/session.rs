@@ -603,6 +603,8 @@ impl Session {
 
     /// Take new rows and events from the engine.
     pub fn poll(&mut self) {
+        // also while the radio is stopped
+        self.tak.receive(self.cfg.get("tak_in", "0") == "1", utc());
         let Some(sh) = self.shared.clone() else {
             return;
         };

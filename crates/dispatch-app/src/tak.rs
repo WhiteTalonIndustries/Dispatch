@@ -9,12 +9,13 @@
 //!
 //! The CoT events follow JS8-Tactical (`Cot.kt`, `AtakBridge.kt`; S2 Underground, GPL-3.0).
 
-use crate::geo::{maidenhead, parse_location, precision_text, Place};
+use crate::geo::{maidenhead, LatLon, parse_location, precision_text, Place};
+use crate::cot::Incoming;
 use crate::js8msg::Js8Msg;
 use crate::op::{is_call, is_grid, Heard};
 use crate::report::{self, Report};
 use crate::session::utc_text;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::path::PathBuf;
@@ -48,6 +49,8 @@ pub enum MarkKind {
     Licence,
     /// A station at the grid it gave.
     Station,
+    /// A marker or shape received from a TAK device (see `cot`).
+    Tak,
     Report,
 }
 
@@ -62,6 +65,8 @@ pub struct Mark {
     pub rgb: [u8; 3],
     /// What it says, several lines.
     pub text: String,
+    /// Lines and outlines, for something larger than a point.
+    pub lines: Arc<Vec<Vec<LatLon>>>,
 }
 
 /// What the operator chose.
@@ -278,6 +283,7 @@ pub struct Tak {
     since: f64,
     tx: Option<mpsc::Sender<Job>>,
     net: Arc<Mutex<Net>>,
+    incoming: Incoming,
 }
 
 fn sender(rx: mpsc::Receiver<Job>, net: Arc<Mutex<Net>>) {
@@ -363,6 +369,7 @@ impl Tak {
                     t: r.t,
                     rgb: [red, green, blue],
                     text: p.remarks,
+                    lines: Arc::default(),
                 });
             }
         }
@@ -391,9 +398,34 @@ impl Tak {
                 t,
                 rgb: [255; 3],
                 text: format!("{heard}\n{how}"),
+                lines: Arc::default(),
             });
         }
+        // a report that another Dispatch heard too is already there
+        let ours: HashSet<String> = v.iter().map(|m| m.uid.clone()).collect();
+        v.extend(
+            self.incoming
+                .marks()
+                .filter(|m| !ours.contains(&m.uid))
+                .cloned(),
+        );
         v
+    }
+
+    /// Take markers from TAK devices, if the operator wants them.
+    pub fn receive(&mut self, on: bool, now: f64) {
+        let (incoming, uids) = (&mut self.incoming, &self.uids);
+        incoming.poll(on, now, |u| uids.iter().any(|x| x == u));
+    }
+
+    /// Only the markers from TAK devices.
+    pub fn received(&self) -> impl Iterator<Item = &Mark> {
+        self.incoming.marks()
+    }
+
+    /// One line for the operator about receiving; empty when off.
+    pub fn receive_status(&self) -> String {
+        self.incoming.status()
     }
 
     fn learn(&mut self, call: &str, grid: &str, mode: &'static str, t: f64) {

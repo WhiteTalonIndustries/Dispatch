@@ -1225,6 +1225,20 @@ impl App {
             }
         });
         ui.label(RichText::new(self.s.tak.status()).small().weak());
+        let mut on = self.cfg.get("tak_in", "0") == "1";
+        if ui
+            .checkbox(&mut on, "Show TAK devices' markers on my map")
+            .on_hover_text(
+                "Listens for markers, people and drawings that ATAK and WinTAK send to everyone on \
+                 this network (multicast 239.2.3.1), or to this computer, UDP port 6969. They are \
+                 only shown here: never transmitted or sent on.",
+            )
+            .changed()
+        {
+            self.cfg.set("tak_in", if on { "1" } else { "0" });
+            changed = true;
+        }
+        ui.label(RichText::new(self.s.tak.receive_status()).small().weak());
         changed
     }
 

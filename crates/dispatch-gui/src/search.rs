@@ -81,6 +81,7 @@ pub fn search<'a>(
         if let Some(s) = score(&words, &call, &m.text.to_lowercase()) {
             let (more, kind) = match m.kind {
                 MarkKind::Report => (6, m.text.lines().next().unwrap_or("report")),
+                MarkKind::Tak => (5, m.text.lines().next().unwrap_or("TAK")),
                 MarkKind::Station => (5, "station"),
                 MarkKind::Licence => (4, "station, at its licence address"),
             };
@@ -172,6 +173,7 @@ mod tests {
             t: 0.0,
             rgb: [0; 3],
             text: "Check-in from K1ABC\nNote: WATER FOR 4".into(),
+            lines: Default::default(),
         }];
         let kml = "<kml><Folder><name>Relief</name><Placemark><name>Water point</name><Point>\
                    <coordinates>-80,35</coordinates></Point></Placemark></Folder></kml>";

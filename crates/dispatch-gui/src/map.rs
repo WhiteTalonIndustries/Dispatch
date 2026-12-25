@@ -187,6 +187,7 @@ pub struct MapView {
     placed: bool,
     stations: bool,
     licence: bool,
+    tak: bool,
     grid: bool,
     /// The marks and layer items chosen, by uid.
     chosen: Vec<String>,
@@ -209,6 +210,7 @@ impl MapView {
             placed: false,
             stations: true,
             licence: false,
+            tak: true,
             grid: true,
             chosen: Vec::new(),
             layers: Layers::new(dir),
@@ -270,6 +272,11 @@ impl MapView {
                 "Stations that gave no grid, at their FCC licence address (US calls). Approximate: \
                  they may be somewhere else. Never sent to TAK.",
             );
+            let n = count(MarkKind::Tak);
+            if n > 0 {
+                ui.checkbox(&mut self.tak, format!("TAK ({n})"))
+                    .on_hover_text("Markers and drawings received from TAK devices");
+            }
             ui.checkbox(&mut self.grid, "Grid");
             fit = ui
                 .button("Fit")
@@ -292,6 +299,7 @@ impl MapView {
                 MarkKind::Report => true,
                 MarkKind::Station => self.stations,
                 MarkKind::Licence => self.licence,
+                MarkKind::Tak => self.tak,
             })
             .collect();
 
@@ -341,7 +349,15 @@ impl MapView {
             p.circle_stroke(c, 7.0, Stroke::new(2.0, HOME));
             p.circle_filled(c, 2.0, HOME);
         }
-        let groups = group(shown.iter().copied(), &v);
+        // things with an outline, then points
+        let outlines: Vec<(&Mark, Vec<Path>)> = shown
+            .iter()
+            .filter(|m| !m.lines.is_empty())
+            .map(|m| (*m, m.lines.iter().map(|l| outline(l)).collect()))
+            .collect();
+        draw_outlines(&p, &v, &outlines, &self.chosen);
+        let points = shown.iter().filter(|m| m.lines.is_empty()).copied();
+        let groups = group(points, &v);
         draw_groups(&p, &groups, self.scale);
 
         let near = |pos: Pos2| {
@@ -358,6 +374,7 @@ impl MapView {
                 self.chosen = near(pos).map_or(Vec::new(), |g| {
                     g.marks.iter().map(|m| m.uid.clone()).collect()
                 });
+                self.chosen.extend(outlines_at(&outlines, pos, &v));
                 self.chosen.extend(self.items_at(pos, &v));
             }
         }
@@ -370,7 +387,10 @@ impl MapView {
             }
             let at = rect.left_bottom() + egui::vec2(6.0, -4.0);
             boxed(&p, at, Align2::LEFT_BOTTOM, s, 11.0, Color32::LIGHT_GRAY);
-            if near(pos).is_some() || !self.items_at(pos, &v).is_empty() {
+            if near(pos).is_some()
+                || outlines_at(&outlines, pos, &v).next().is_some()
+                || !self.items_at(pos, &v).is_empty()
+            {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
         }
@@ -511,8 +531,8 @@ impl MapView {
                     ui.label(RichText::new("Nothing found").weak());
                 }
                 for h in &hits {
-                    let title: String = h.title.chars().take(50).collect();
-                    let kind: String = h.kind.chars().take(60).collect();
+                    let title = shorten(&h.title, 50);
+                    let kind = shorten(&h.kind, 60);
                     let r = ui.horizontal(|ui| {
                         let r = ui.selectable_label(false, title);
                         ui.add(egui::Label::new(RichText::new(kind).weak()).truncate());
@@ -577,20 +597,23 @@ impl MapView {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for (i, m) in v.iter().take(30).enumerate() {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         let mut s = m.call.clone();
                         if let Some(h) = home {
                             let (km, deg) = distance_bearing(h, m.place.at);
-                            s += &format!(
-                                "  {km:.0} km at {deg:.0}° ({})",
-                                precision_text(m.place.ce_m)
-                            );
+                            s += &format!("  {km:.0} km at {deg:.0}°");
+                            // TAK devices may not say how good a position is
+                            if m.place.ce_m > 0.0 {
+                                s += &format!(" ({})", precision_text(m.place.ce_m));
+                            }
                         }
                         ui.label(RichText::new(s).strong());
-                        if ui
-                            .small_button("Address")
-                            .on_hover_text("Put this station in the TX box; nothing is sent")
-                            .clicked()
+                        // names on TAK are not callsigns
+                        if m.kind != MarkKind::Tak
+                            && ui
+                                .small_button("Address")
+                                .on_hover_text("Put this station in the TX box; nothing is sent")
+                                .clicked()
                         {
                             to = Some(m.call.clone());
                         }
@@ -612,7 +635,7 @@ impl MapView {
                         .map(move |(_, f)| (l, f))
                 });
                 for (n, (l, f)) in items.take(30).enumerate() {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(&f.name).strong());
                         if n == 0 && v.is_empty() && ui.small_button("Close").clicked() {
                             close = true;
@@ -681,6 +704,85 @@ fn near_path(l: &Path, pos: Pos2, v: &View) -> bool {
     })
 }
 
+/// A line on the ground as a path on the world, the short way across the date line.
+fn outline(l: &[LatLon]) -> Path {
+    let mut last: Option<f64> = None;
+    let pts = l.iter().map(|p| {
+        let mut w = project(*p);
+        w[0] += last.map_or(0.0, |x| (x - w[0]).round());
+        last = Some(w[0]);
+        w
+    });
+    Path::new(pts.collect())
+}
+
+/// Shapes received from TAK, with their names at the top where there is room.
+fn draw_outlines(p: &egui::Painter, v: &View, all: &[(&Mark, Vec<Path>)], chosen: &[String]) {
+    let [w, _, e, _] = v.edges();
+    let mut names = Vec::new();
+    for (m, paths) in all {
+        let picked = chosen.contains(&m.uid);
+        // the sender's colour, but not so dark that it is lost on this map
+        let col = Color32::from_rgb(m.rgb[0], m.rgb[1], m.rgb[2]);
+        let light = (col.r().max(col.g()).max(col.b()) as f32 + col.g() as f32) / 255.0;
+        let col = col.lerp_to_gamma(Color32::WHITE, (0.45 - light / 3.0).clamp(0.0, 0.4));
+        let stroke = Stroke::new(if picked { 4.0 } else { 2.0 }, col);
+        let mut size = 0.0f64;
+        for l in paths {
+            for copy in w.floor() as i32 - 1..=e.floor() as i32 + 1 {
+                draw_path(p, v, l, copy as f64, stroke);
+            }
+            size = size.max((l.max[0] - l.min[0]).max(l.max[1] - l.min[1]) * v.scale);
+        }
+        let pts = paths.iter().flat_map(|l| &l.pts);
+        let top = pts.min_by(|a, b| a[1].total_cmp(&b[1]));
+        if let Some(top) = top.filter(|_| size > 60.0 || picked) {
+            let at = v.screen(v.nearest(*top)) - egui::vec2(0.0, 4.0);
+            if v.rect.contains(at) {
+                names.push((picked, size, *m, at, col));
+            }
+        }
+    }
+    // what was chosen first, then the largest; none on top of another
+    names.sort_by(|a, b| {
+        (b.0.cmp(&a.0))
+            .then(b.1.total_cmp(&a.1))
+            .then(a.2.uid.cmp(&b.2.uid))
+    });
+    let mut taken: Vec<Rect> = Vec::new();
+    for (_, _, m, at, col) in names {
+        let g = p.layout_no_wrap(shorten(&m.call, 100), FontId::proportional(10.0), col);
+        let r = Align2::CENTER_BOTTOM.anchor_size(at, g.size()).expand(2.0);
+        // all of it in view, if it fits: the end may be a warning
+        let left = r.left().min(v.rect.right() - r.width()).max(v.rect.left());
+        let r = r.translate(egui::vec2(left - r.left(), 0.0));
+        if !taken.iter().any(|t| t.intersects(r)) {
+            p.rect_filled(r, 2.0, Color32::from_black_alpha(170));
+            p.galley(r.min + egui::vec2(2.0, 2.0), g, col);
+            taken.push(r);
+        }
+    }
+}
+
+/// At most `most` characters, with a mark where it was cut.
+fn shorten(s: &str, most: usize) -> String {
+    match s.char_indices().nth(most) {
+        Some((i, _)) => format!("{}…", &s[..i]),
+        None => s.to_string(),
+    }
+}
+
+/// The shapes whose line passes close to a place on the screen.
+fn outlines_at<'a>(
+    all: &'a [(&'a Mark, Vec<Path>)],
+    pos: Pos2,
+    v: &'a View,
+) -> impl Iterator<Item = String> + 'a {
+    all.iter()
+        .filter(move |(_, l)| l.iter().any(|l| near_path(l, pos, v)))
+        .map(|(m, _)| m.uid.clone())
+}
+
 /// Text on a dark box, readable over the map.
 fn boxed(p: &egui::Painter, at: Pos2, a: Align2, s: String, size: f32, col: Color32) {
     let g = p.layout_no_wrap(s, FontId::proportional(size), col);
@@ -745,10 +847,10 @@ fn draw_groups(p: &egui::Painter, groups: &[Group], scale: f64) {
     let mut taken: Vec<Rect> = Vec::new();
     for g in groups.iter().rev() {
         let m = g.marks[0];
-        if m.kind != MarkKind::Report && !names {
+        if matches!(m.kind, MarkKind::Station | MarkKind::Licence) && !names {
             continue;
         }
-        let mut s = m.call.clone();
+        let mut s = shorten(&m.call, 60);
         if g.marks.len() > 1 {
             s += &format!(" +{}", g.marks.len() - 1);
         }
@@ -773,6 +875,13 @@ fn draw_groups(p: &egui::Painter, groups: &[Group], scale: f64) {
             MarkKind::Report => {
                 p.circle_filled(g.pos, 6.0, col);
                 p.circle_stroke(g.pos, 6.0, Stroke::new(1.5, Color32::BLACK));
+            }
+            MarkKind::Tak => {
+                // a diamond, to tell it from what was heard on the air
+                let at = |x, y| g.pos + egui::vec2(x, y);
+                let d = vec![at(0.0, -7.0), at(7.0, 0.0), at(0.0, 7.0), at(-7.0, 0.0)];
+                let edge = Stroke::new(1.5, Color32::BLACK);
+                p.add(Shape::convex_polygon(d, col, edge));
             }
             MarkKind::Station => {
                 p.circle_filled(g.pos, 3.5, col);
@@ -827,7 +936,28 @@ mod tests {
             t: 0.0,
             rgb: [255; 3],
             text: String::new(),
+            lines: Default::default(),
         }
+    }
+
+    #[test]
+    fn outlines_cross_the_date_line_and_can_be_clicked() {
+        let ll = |lat, lon| LatLon { lat, lon };
+        let path = outline(&[ll(10.0, 179.0), ll(10.0, -179.0), ll(12.0, -179.0)]);
+        assert!(path.max[0] - path.min[0] < 0.01, "the short way");
+        let v = View {
+            rect: Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0)),
+            center: project(ll(10.0, 179.9)),
+            scale: 20_000.0,
+        };
+        let m = mark("ring", MarkKind::Tak, "FM16");
+        let all = vec![(&m, vec![path])];
+        let hit = |x, y| outlines_at(&all, egui::pos2(x, y), &v).count();
+        assert_eq!((hit(200.0, 152.0), hit(200.0, 200.0)), (1, 0));
+        assert_eq!(
+            (shorten("a°b", 2), shorten("a°b", 3)),
+            ("a°…".into(), "a°b".into())
+        );
     }
 
     #[test]
