@@ -82,6 +82,7 @@ pub fn search<'a>(
             let (more, kind) = match m.kind {
                 MarkKind::Report => (6, m.text.lines().next().unwrap_or("report")),
                 MarkKind::Tak => (5, m.text.lines().next().unwrap_or("TAK")),
+                MarkKind::Tfr => (5, m.text.lines().nth(1).unwrap_or("TFR")),
                 MarkKind::Station => (5, "station"),
                 MarkKind::Licence => (4, "station, at its licence address"),
             };

@@ -51,6 +51,8 @@ pub enum MarkKind {
     Station,
     /// A marker or shape received from a TAK device (see `cot`).
     Tak,
+    /// A flight restriction from the FAA (see `tfr`).
+    Tfr,
     Report,
 }
 

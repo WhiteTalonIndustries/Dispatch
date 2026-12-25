@@ -20,7 +20,9 @@ mod crash;
 mod kml;
 mod layers;
 mod map;
+mod night;
 mod search;
+mod tfrs;
 mod waterfall;
 
 use dispatch_app::inbox::State;
@@ -92,7 +94,7 @@ impl App {
             show_radio: s.cfg.get("call", "").is_empty(),
             show_inbox: false,
             show_map: false,
-            map: map::MapView::new(conf_dir().join("layers")),
+            map: map::MapView::new(&conf_dir()),
             select_text: false,
             copy_all: false,
             found: None,
@@ -1572,7 +1574,7 @@ impl eframe::App for App {
                 .resizable(true)
                 .default_size(480.0f32.min(most))
                 .size_range(300.0..=most)
-                .show(ui, |ui| self.map.show(ui, &marks, home.map(|p| p.at)))
+                .show(ui, |ui| self.map.show(ui, marks, home.map(|p| p.at)))
                 .inner;
             if let Some(call) = to {
                 self.s.address(&call);

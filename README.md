@@ -109,6 +109,30 @@ button under "GhostMaps" to list the maps S2 Underground publishes and download 
 - Points, lines, areas and PNG icons are shown. Linked files and pictures on other servers are not
   fetched. Files over 150 MB unpacked, and downloads over 25 MB, are refused.
 
+"Update" fetches newer versions of the GhostMaps you have. Each download is checked against
+GitHub's checksum before it is used.
+
+### Flight restrictions (TFRs)
+
+"TFRs..." above the map shows the FAA's Temporary Flight Restrictions (US). It is off until you tick
+"Get TFRs from the FAA".
+
+- Dispatch then asks tfr.faa.gov every 10 minutes. The last files received are kept in
+  `~/.dispatch/tfr` and shown without a network; a list over 30 minutes old is marked OLD.
+- Red is security and VIP, orange hazards, yellow air shows and sports, blue space operations, purple
+  drones. Dim means not in effect now. Those with no outline in the FAA's data are only in the list.
+- A failed or doubtful answer from the FAA removes nothing. A TFR that leaves the list is marked
+  "perhaps cancelled" first. Times that can't be read are shown as active, with a warning.
+- **For awareness only, not for flight planning.** The NOTAM text, shown with each one, is the
+  authority. Ground stops and airport closures are not included.
+
+### Night light
+
+"Night light" above the map gives, for your grid or the middle of the map: sunset, twilight and
+sunrise, moonrise and moonset, how bright the night is, and which way moon shadows fall, for 14 nights
+at a time. It is worked out on your computer without a network. It is an estimate for flat, open
+ground; local times go by longitude and leave out daylight saving.
+
 ## Conformance
 
     python3 ../tools/conformance.py generate /tmp/cf          # or: pipx run ../tools/conformance.py ...

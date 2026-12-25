@@ -5,7 +5,9 @@
 
 use crate::kml::Path;
 use crate::layers::Layers;
+use crate::night::NightView;
 use crate::search::{feature_uid, search, Hit, MOST};
+use crate::tfrs::Tfrs;
 use dispatch_app::geo::{distance_bearing, precision_text, to_maidenhead, LatLon};
 use dispatch_app::tak::{Mark, MarkKind};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Shape, Stroke};
@@ -192,12 +194,15 @@ pub struct MapView {
     /// The marks and layer items chosen, by uid.
     chosen: Vec<String>,
     layers: Layers,
+    tfrs: Tfrs,
+    tfr: bool,
+    night: NightView,
     query: String,
 }
 
 impl MapView {
-    /// `dir` holds the operator's map layers.
-    pub fn new(dir: std::path::PathBuf) -> MapView {
+    /// `dir` is the operator's folder, with map layers and TFRs in it.
+    pub fn new(dir: &std::path::Path) -> MapView {
         let (lines, cities) = load(BASEMAP).unwrap_or_default();
         MapView {
             lines,
@@ -213,7 +218,10 @@ impl MapView {
             tak: true,
             grid: true,
             chosen: Vec::new(),
-            layers: Layers::new(dir),
+            layers: Layers::new(dir.join("layers")),
+            tfrs: Tfrs::new(dir.join("tfr")),
+            tfr: true,
+            night: NightView::default(),
             query: String::new(),
         }
     }
@@ -245,7 +253,7 @@ impl MapView {
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
-        marks: &[Mark],
+        mut marks: Vec<Mark>,
         home: Option<LatLon>,
     ) -> Option<String> {
         if let Some(h) = home.filter(|_| !self.placed) {
@@ -254,6 +262,11 @@ impl MapView {
         }
         self.layers.poll(ui.ctx());
         self.layers.window(ui.ctx());
+        self.tfrs.poll(home);
+        let show_tfr = self.tfrs.window(ui.ctx());
+        self.night.window(ui.ctx(), home, unproject(self.center));
+        marks.extend(self.tfrs.marks().cloned());
+        let marks = &marks[..];
         let count = |k| marks.iter().filter(|m| m.kind == k).count();
         let mut fit = false;
         ui.horizontal_wrapped(|ui| {
@@ -277,6 +290,11 @@ impl MapView {
                 ui.checkbox(&mut self.tak, format!("TAK ({n})"))
                     .on_hover_text("Markers and drawings received from TAK devices");
             }
+            let n = count(MarkKind::Tfr);
+            if n > 0 {
+                ui.checkbox(&mut self.tfr, format!("TFRs ({n})"))
+                    .on_hover_text("Flight restrictions, from the FAA. Dim: not active now");
+            }
             ui.checkbox(&mut self.grid, "Grid");
             fit = ui
                 .button("Fit")
@@ -291,6 +309,10 @@ impl MapView {
             }
             ui.toggle_value(&mut self.layers.open, "Layers")
                 .on_hover_text("Map files (KMZ, KML) shown on the map, and S2 Underground's maps");
+            ui.toggle_value(&mut self.tfrs.open, "TFRs...")
+                .on_hover_text("Temporary flight restrictions (US), from the FAA");
+            ui.toggle_value(&mut self.night.open, "Night light")
+                .on_hover_text("Darkness, moonlight and shadows for a place on the map");
         });
         self.search_box(ui, marks);
         let shown: Vec<&Mark> = marks
@@ -300,6 +322,7 @@ impl MapView {
                 MarkKind::Station => self.stations,
                 MarkKind::Licence => self.licence,
                 MarkKind::Tak => self.tak,
+                MarkKind::Tfr => self.tfr,
             })
             .collect();
 
@@ -318,8 +341,16 @@ impl MapView {
 
         let size = ui.available_size().max(egui::vec2(50.0, 50.0));
         if fit {
-            let at: Vec<LatLon> = shown.iter().map(|m| m.place.at).chain(home).collect();
+            // TFRs are all over the country, and most are of no concern here
+            let ours = shown.iter().filter(|m| m.kind != MarkKind::Tfr);
+            let at: Vec<LatLon> = ours.map(|m| m.place.at).chain(home).collect();
             self.fit(&at, size);
+        }
+        if let Some(m) = show_tfr {
+            let at: Vec<LatLon> = m.lines.iter().flatten().copied().collect();
+            self.fit(&at, size);
+            self.tfr = true;
+            self.chosen = vec![m.uid];
         }
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
         self.navigate(ui, rect, &resp);
@@ -609,7 +640,7 @@ impl MapView {
                         }
                         ui.label(RichText::new(s).strong());
                         // names on TAK are not callsigns
-                        if m.kind != MarkKind::Tak
+                        if !matches!(m.kind, MarkKind::Tak | MarkKind::Tfr)
                             && ui
                                 .small_button("Address")
                                 .on_hover_text("Put this station in the TX box; nothing is sent")
@@ -876,7 +907,7 @@ fn draw_groups(p: &egui::Painter, groups: &[Group], scale: f64) {
                 p.circle_filled(g.pos, 6.0, col);
                 p.circle_stroke(g.pos, 6.0, Stroke::new(1.5, Color32::BLACK));
             }
-            MarkKind::Tak => {
+            MarkKind::Tak | MarkKind::Tfr => {
                 // a diamond, to tell it from what was heard on the air
                 let at = |x, y| g.pos + egui::vec2(x, y);
                 let d = vec![at(0.0, -7.0), at(7.0, 0.0), at(0.0, 7.0), at(-7.0, 0.0)];
@@ -986,7 +1017,7 @@ mod tests {
 
     #[test]
     fn fit_goes_the_short_way_across_the_date_line() {
-        let mut m = MapView::new(std::env::temp_dir().join("dispatch-no-layers"));
+        let mut m = MapView::new(&std::env::temp_dir().join("dispatch-no-layers"));
         let ll = |lon| LatLon { lat: 0.0, lon };
         m.fit(&[ll(179.0), ll(-179.0)], egui::vec2(400.0, 300.0));
         assert!((m.center[0].rem_euclid(1.0) - 0.0).abs() < 1e-9 || m.center[0] == 1.0);

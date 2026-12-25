@@ -36,10 +36,12 @@ const QUIET: Duration = Duration::from_secs(120);
 // XML: just enough for CoT events. No DTDs, so no entities but the standard ones.
 
 #[derive(Debug, Default)]
-struct Element {
-    name: String,
+pub(crate) struct Element {
+    pub(crate) name: String,
     attrs: Vec<(String, String)>,
-    text: String,
+    pub(crate) text: String,
+    /// The element this one is in, by its place in the document; its own place for the first.
+    pub(crate) parent: usize,
 }
 
 impl Element {
@@ -105,8 +107,8 @@ fn attributes(mut s: &str) -> Option<Vec<(String, String)>> {
     }
 }
 
-/// Every element in document order. None if it is not well formed.
-fn elements(xml: &str) -> Option<Vec<Element>> {
+/// Every element in document order. None if it is not well formed or has more than `most`.
+pub(crate) fn elements(xml: &str, most: usize) -> Option<Vec<Element>> {
     let mut all: Vec<Element> = Vec::new();
     let mut open: Vec<usize> = Vec::new();
     let mut s = xml;
@@ -154,13 +156,14 @@ fn elements(xml: &str) -> Option<Vec<Element>> {
                 None => (tag, false),
             };
             let (name, rest) = tag.split_once(char::is_whitespace).unwrap_or((tag, ""));
-            if name.is_empty() || all.len() >= MAX_ELEMENTS {
+            if name.is_empty() || all.len() >= most {
                 return None;
             }
             all.push(Element {
                 name: name.to_string(),
                 attrs: attributes(rest)?,
                 text: String::new(),
+                parent: open.last().copied().unwrap_or(all.len()),
             });
             if !empty {
                 open.push(all.len() - 1);
@@ -272,7 +275,7 @@ fn time(s: &str) -> Option<f64> {
 }
 
 fn from_xml(s: &str) -> Option<Raw> {
-    let mut all = elements(s)?;
+    let mut all = elements(s, MAX_ELEMENTS)?;
     if all.first()?.name != "event" {
         return None;
     }
@@ -314,7 +317,7 @@ fn from_proto(d: &[u8]) -> Option<Raw> {
                     match (k, v) {
                         // the rest of the detail, which didn't fit a message of its own
                         (1, Value::Bytes(b)) => {
-                            r.detail.extend(elements(std::str::from_utf8(b).ok()?)?)
+                            r.detail.extend(elements(std::str::from_utf8(b).ok()?, MAX_ELEMENTS)?)
                         }
                         (2, Value::Bytes(b)) => {
                             r.detail

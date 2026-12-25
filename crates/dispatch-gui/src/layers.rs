@@ -86,7 +86,7 @@ fn is_month(w: &str) -> bool {
 }
 
 /// The string or number after `"key":` in a flat JSON object.
-fn json_field(obj: &str, key: &str) -> Option<String> {
+pub fn json_field(obj: &str, key: &str) -> Option<String> {
     let k = format!("\"{key}\"");
     let s = obj[obj.find(&k)? + k.len()..].trim_start();
     let s = s.strip_prefix(':')?.trim_start();
@@ -183,13 +183,16 @@ fn safe_name(s: &str) -> String {
 }
 
 /// Fetch over HTTPS with the system's curl (part of macOS, Windows 10 and most Linux systems),
-/// which saves Dispatch from carrying its own TLS.
-fn fetch(url: &str) -> Result<Vec<u8>, String> {
+/// which saves Dispatch from carrying its own TLS. At most `most` bytes.
+pub fn fetch(url: &str, most: u64, redirects: bool) -> Result<Vec<u8>, String> {
     let mut c = std::process::Command::new("curl");
-    c.args(["--fail", "--silent", "--show-error", "--location"])
+    if redirects {
+        c.arg("--location");
+    }
+    c.args(["--fail", "--silent", "--show-error"])
         .args(["--proto", "=https", "--proto-redir", "=https"])
         .args(["--connect-timeout", "20", "--max-time", "300"])
-        .args(["--max-filesize", &MAX_FILE.to_string(), "--", url])
+        .args(["--max-filesize", &most.to_string(), "--", url])
         .stdin(std::process::Stdio::null());
     #[cfg(windows)]
     {
@@ -198,10 +201,54 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
     }
     let o = c.output().map_err(|e| format!("can't run curl: {e}"))?;
     if o.status.success() {
+        // without --location a redirect ends well, but isn't what was asked for
+        if o.stdout.len() as u64 > most {
+            return Err("download failed: too large".into());
+        }
         return Ok(o.stdout);
     }
     let e = String::from_utf8_lossy(&o.stderr);
     Err(format!("download failed: {}", e.trim()))
+}
+
+/// The name git gives a file with these contents, as GitHub's list has it: SHA-1 (FIPS 180-4).
+fn blob_sha(data: &[u8]) -> String {
+    let mut m = format!("blob {}\0", data.len()).into_bytes();
+    m.extend_from_slice(data);
+    let bits = m.len() as u64 * 8;
+    m.push(0x80);
+    m.resize(m.len().next_multiple_of(64), 0);
+    if m.len() as u64 * 8 < bits + 72 {
+        m.resize(m.len() + 64, 0);
+    }
+    let end = m.len() - 8;
+    m[end..].copy_from_slice(&bits.to_be_bytes());
+    let mut h: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
+    for block in m.chunks_exact(64) {
+        let mut w = [0u32; 80];
+        for (w, b) in w.iter_mut().zip(block.chunks_exact(4)) {
+            *w = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e] = h;
+        for (i, w) in w.iter().enumerate() {
+            let (f, k) = match i / 20 {
+                0 => (b & c | !b & d, 0x5a827999),
+                1 => (b ^ c ^ d, 0x6ed9eba1),
+                2 => (b & c | b & d | c & d, 0x8f1bbcdc),
+                _ => (b ^ c ^ d, 0xca62c1d6u32),
+            };
+            let t = a.rotate_left(5).wrapping_add(f).wrapping_add(e);
+            let t = t.wrapping_add(k).wrapping_add(*w);
+            (a, b, c, d, e) = (t, a, b.rotate_left(30), c, d);
+        }
+        for (h, x) in h.iter_mut().zip([a, b, c, d, e]) {
+            *h = h.wrapping_add(x);
+        }
+    }
+    h.iter().map(|x| format!("{x:08x}")).collect()
 }
 
 enum State {
@@ -408,8 +455,8 @@ impl Layers {
         self.getting.insert(r.path.clone());
         let (r, tx) = (r.clone(), self.tx.clone());
         std::thread::spawn(move || {
-            let d = fetch(&url(&r.path)).and_then(|d| {
-                if d.len() as u64 != r.size {
+            let d = fetch(&url(&r.path), MAX_FILE, true).and_then(|d| {
+                if d.len() as u64 != r.size || blob_sha(&d) != r.sha {
                     return Err("changed or cut short on the way: refresh the list".into());
                 }
                 kml::open(&d).map(|_| d)
@@ -423,9 +470,33 @@ impl Layers {
         self.error.clear();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let r = fetch(LIST).and_then(|d| parse_list(&String::from_utf8_lossy(&d)));
+            let r = fetch(LIST, MAX_FILE, true).and_then(|d| parse_list(&String::from_utf8_lossy(&d)));
             let _ = tx.send(Msg::List(r));
         });
+    }
+
+    /// Newer versions, in the list last received, of the GhostMaps here.
+    fn updates(&self) -> Vec<Remote> {
+        let mine: Vec<(String, _, &Item)> = self
+            .items
+            .iter()
+            .filter(|i| !i.path.is_empty())
+            .map(|i| {
+                let (path, sha) = (i.path.clone(), i.sha.clone());
+                let (key, date) = Remote { path, size: 0, sha }.product();
+                (key, date, i)
+            })
+            .collect();
+        let mut v = newest(&self.remote);
+        v.retain(|r| {
+            let (key, date) = r.product();
+            r.size <= MAX_FILE
+                && mine.iter().any(|m| {
+                    m.0 == key && (date > m.1 || (r.path == m.2.path && r.sha != m.2.sha))
+                })
+                && !mine.iter().any(|m| m.2.path == r.path && m.2.sha == r.sha)
+        });
+        v
     }
 
     /// Take finished work and dropped files; call once a frame.
@@ -529,6 +600,23 @@ impl Layers {
                 self.list();
             }
         });
+        let new: Vec<Remote> = self
+            .updates()
+            .into_iter()
+            .filter(|r| !self.getting.contains(&r.path))
+            .collect();
+        if !new.is_empty() {
+            let names: Vec<String> = new.iter().map(Remote::title).collect();
+            let kb = new.iter().map(|r| r.size).sum::<u64>().div_ceil(1000);
+            if ui
+                .button(format!("Update {} of your maps ({kb} kB)", new.len()))
+                .on_hover_text(names.join("\n"))
+                .clicked()
+            {
+                self.error.clear();
+                new.iter().for_each(|r| self.get(r));
+            }
+        }
         ui.label(
             RichText::new(
                 "Maps by S2 Underground, CC BY-NC-SA 4.0: not for commercial use. They are that \
@@ -654,6 +742,57 @@ mod tests {
                 "Critical Infrastructure v5",
             ]
         );
+    }
+
+    /// `git hash-object` of this many letters a.
+    const SHAS: [(usize, &str); 9] = [
+        (45, "69ce1347bb079586eb6ea14ab5116f835ef29639"),
+        (46, "50b3bbe915fe104dbbb6786fdcfa310bcfc25d4e"),
+        (47, "5e3bf7e629b4908cce461530c17a64365cb47303"),
+        (48, "12d42395b020f44bb7710113b31f688d0ebeda7c"),
+        (55, "d1985ddc2983785702b9a90effd5aff2f7cfdca4"),
+        (56, "1f973e890f52da1f22fa7e5620a628bc4ee74cb3"),
+        (57, "d28c6cde5a5ab0b138bd53a288c23e8c011c4171"),
+        (64, "71b7a71962774fa5c721e1163f935cb61a0e09e6"),
+        (1000, "a50be72b20f0e3f078d252e8e56b11b4bec67509"),
+    ];
+
+    #[test]
+    fn checksums_and_updates() {
+        // git hash-object of an empty file, "hello\n", and lengths around a block's end
+        assert_eq!(blob_sha(b""), "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391");
+        assert_eq!(blob_sha(b"hello\n"), "ce013625030ba8dba906f756967f9e9ca394464a");
+        SHAS.iter().for_each(|(n, s)| assert_eq!(blob_sha(&vec![b'a'; *n]), *s, "{n}"));
+
+        let dir = std::env::temp_dir().join("dispatch-no-layers-here");
+        let mut l = Layers::new(dir);
+        let mine = |path: &str, sha: &str| Item {
+            file: path.into(),
+            on: false,
+            path: path.into(),
+            sha: sha.into(),
+            state: State::Idle,
+            icons: Vec::new(),
+        };
+        l.items = vec![
+            mine("M/Flot_May_1_2026.kmz", "a"),
+            mine("M/Rolling.kmz", "old"),
+            mine("M/Same.kmz", "a"),
+            mine("M/Ahead_July_1_2026.kmz", "a"),
+            mine("", ""),
+        ];
+        let all = [
+            "M/Flot_June_2_2026.kmz",
+            "M/Rolling.kmz",
+            "M/Same.kmz",
+            "M/Ahead_June_1_2026.kmz",
+            "M/Other.kmz",
+            "0_Archive/Same_May_1_2027.kmz",
+        ];
+        l.remote = all.map(remote).to_vec();
+        let mut got: Vec<String> = l.updates().into_iter().map(|r| r.path).collect();
+        got.sort();
+        assert_eq!(got, ["M/Flot_June_2_2026.kmz", "M/Rolling.kmz"]);
     }
 
     #[test]
