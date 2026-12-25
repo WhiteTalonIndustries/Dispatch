@@ -12,7 +12,7 @@ page). Transmitting needs an amateur licence; you are the control operator.
 | | |
 |---|---|
 | `Dispatch.app` (macOS) / `bin/dispatch-gui` (Linux) | the window: waterfall, FT8, JS8, RTTY and Dispatch |
-| `dispatch-tui` | the same station in a terminal (macOS, Linux) |
+| `dispatch-tui` | the same station in a terminal (macOS, Linux); the map is only in the window |
 | `dispatch-station` | command-line tools: `devices`, `levels`, `radios`, `tune`, `tone`, `record`, ... |
 | `README.md`, licences, `SPEC.md`, source | |
 
@@ -28,7 +28,8 @@ by Apple, so the first time:
 - macOS 14 and earlier: right-click (Control-click) the app → **Open** → Open.
 - Or in Terminal: `xattr -dr com.apple.quarantine /Applications/Dispatch.app`
 
-Allow **microphone** access when asked: that is how the program hears the radio. For the
+Allow **microphone** access when asked: that is how the program hears the radio. Allow **local
+network** access too if you use TAK (below). For the
 terminal tools, run them from Terminal (or iTerm/Warp) and allow that app the microphone in
 System Settings → Privacy & Security → Microphone. Copy `bin/*` somewhere on your PATH if you
 like, e.g. `sudo cp bin/* /usr/local/bin/` (same `xattr` command for them if macOS blocks them).
@@ -73,6 +74,35 @@ the data jack audio in plain USB.
 
 Dispatch's signal is 1000-1500 Hz above the dial (7.0850-7.0855 MHz).
 
+## The map
+
+**Map** in the top bar shows reports and stations heard. The base map is built in and needs no
+network. Drag to move, scroll to zoom, click a mark to read it. The box above the map finds a
+callsign, word, city, grid, MGRS or lat,lon.
+
+- **Layers**: drop a KMZ or KML file on the window, or press "Show maps to download" for
+  S2 Underground's GhostMaps (not for commercial use).
+- **TFRs...**: the FAA's flight restrictions (US). Off until you tick "Get TFRs from the FAA"; then it
+  uses the internet every 10 minutes. For awareness only, not for flight planning.
+- **Night light**: darkness, moonlight and shadows at your grid or the middle of the map. No network.
+
+## TAK (ATAK, WinTAK)
+
+Dispatch and the TAK device must be on the same local network; TAK Server is not supported. No
+plugin is needed. Both directions are off until you turn them on, in the Radio panel under
+**TAK map**:
+
+- **Send reports heard to TAK**: tick it, then press **Test**. A marker at your grid should appear in
+  TAK; it goes stale after 5 minutes. If it doesn't, enter the device's address in "Send to", such as
+  `192.168.1.20:4242`, with a UDP input on that port in TAK.
+- **Show TAK devices' markers on my map**: a marker sent to everyone in TAK appears as a diamond.
+
+In the terminal version: `/tak on`, `/tak receive on`, `/tak list`. Many guest and public Wi-Fi
+networks keep devices from reaching each other, so use your own.
+
+Markers from TAK are unverified. Hazard zones are drawn as sent and a lost packet can leave one out:
+don't use Dispatch for decisions about safety. Nothing received from TAK is put on the air.
+
 ## What to test
 
 1. **Receive FT8 and JS8** for a few minutes: decodes per slot compared with WSJT-X / JS8Call,
@@ -85,6 +115,12 @@ Dispatch's signal is 1000-1500 Hz above the dial (7.0850-7.0855 MHz).
    `THEIRCALL your message` (an addressed message with automatic link set-up), the other has
    **Answer Dispatch calls** on. Also try a bulletin (text without a callsign first).
 6. **The terminal version**: `dispatch-tui` (`/help` lists commands).
+7. **TAK, both ways**: the Test marker in TAK, and a marker from TAK on Dispatch's map. ATAK has
+   been tried and works; **WinTAK has not**, so reports on that help most.
+8. **Reports**: the Report menu starts one, such as `#CHECKIN S:NEED L:EM83KX N:WATER FOR 4`. Does it
+   appear on the other station's map, in the right place?
+9. **The map, layers, TFRs and night light**, above all on **Windows and Linux**, where they have not
+   been tried.
 
 ## Automatic operation
 

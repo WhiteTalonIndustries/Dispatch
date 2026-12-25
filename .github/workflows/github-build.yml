@@ -1,7 +1,9 @@
-# Copy to .github/workflows/build.yml in the repository.
+# Copy to .github/workflows/github-build.yml in the repository.
 # Test builds for macOS, Linux and Windows. Runs by hand (Actions > Build > Run workflow) or on a
-# tag like v0.1.0-test.2; the packages appear under the run's Artifacts, and on a tag also as a
-# draft pre-release.
+# tag like v0.3.0; the packages appear under the run's Artifacts, and on a tag also in a draft
+# release, which is public only once you publish it. If a package is missing from the draft, use
+# "Re-run failed jobs", or add one built on your own computer. A release that is already there is
+# only given the packages it lacks: it is never changed or turned back into a draft.
 name: Build
 on:
   workflow_dispatch:
@@ -12,7 +14,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Build (MSVC)
         run: |
@@ -32,7 +34,7 @@ jobs:
           Copy-Item crates/dispatch-modes/LICENSE-ft8_lib dist/$name/
           git archive --format=tar.gz -o dist/$name/dispatch-$ver-source.tar.gz HEAD
           Compress-Archive -Path dist/$name -DestinationPath dist/$name.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: dist/*.zip
@@ -40,41 +42,82 @@ jobs:
   macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - run: packaging/build-mac.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos
           path: dist/*.zip
 
+  # GitHub sometimes has no free Apple Silicon machine: then try an Intel one. Both make the same
+  # package, for either kind of Mac.
+  macos-intel:
+    needs: macos
+    if: ${{ !cancelled() && needs.macos.result != 'success' }}
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - run: packaging/build-mac.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/*.zip
+          overwrite: true
+
   linux:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
       - run: packaging/build-linux.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: dist/*.tar.gz
 
   release:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [windows, macos, linux]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') }}
+    needs: [windows, macos, macos-intel, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
-        with:
-          draft: true
-          prerelease: true
-          files: dist/*
+      - name: Put the packages in a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            pre=()
+            case "$TAG" in *-*) pre=(--prerelease) ;; esac
+            gh release create "$TAG" --verify-tag --draft "${pre[@]}" \
+              --title "Dispatch ${TAG#v}" --notes "Write what is new here, then publish."
+          fi
+          have=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          for f in dist/*.zip dist/*.tar.gz; do
+            if grep -qxF "$(basename "$f")" <<<"$have"; then
+              echo "already there: $(basename "$f")"
+            else
+              gh release upload "$TAG" "$f"
+            fi
+          done
+          have=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          for os in macos windows linux; do
+            if ! grep -q -- "-$os" <<<"$have"; then
+              echo "::warning::The release has no $os package. Re-run the failed jobs or add one."
+            fi
+          done
