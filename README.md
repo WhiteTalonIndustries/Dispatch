@@ -50,6 +50,10 @@ Other modes from WAV files:
 
 On the air: `crates/dispatch-radio/README.md`.
 
+## Manual
+
+`docs/manual/index.html` is the manual for operators: open it in a browser. It works without a network.
+
 ## Reports on a TAK map
 
 Reports heard on JS8 and Dispatch can appear as markers in ATAK or WinTAK. It is off until you turn

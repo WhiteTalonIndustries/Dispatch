@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dispatch manual</title>
+<meta name="description" content="How to set up and use Dispatch, an HF text-mode station: FT8, FT4, JS8, RTTY, CW, Dispatch and shortwave listening, with reports, a map and TAK.">
+<link rel="icon" href="img/icon.png">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#13202b;--soft:#51616e;--line:#d5dce1;--panel:#f2f4f5;--hot:#c93a28;--link:#a52c1c;--mark:#ffd25a;--ok:#1f7a45;--deep:#0d141b}
+@media(prefers-color-scheme:dark){:root{--bg:#121a21;--ink:#e6ebef;--soft:#a3b0ba;--line:#2e3a44;--panel:#1a242d;--hot:#ff6e5b;--link:#ff9486;--ok:#6fd08c}}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:76px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Avenir Next","Segoe UI",system-ui,"Noto Sans",sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:"DIN Alternate",Bahnschrift,"Avenir Next Condensed","Roboto Condensed","Arial Narrow",sans-serif;font-weight:700;line-height:1.12;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,52px);margin:0 0 12px}
+h2{font-size:clamp(28px,3.4vw,38px);margin:0 0 14px}
+h3{font-size:22px;margin:38px 0 8px}
+p,ul,ol{max-width:68ch}p{margin:0 0 14px}li{margin:5px 0}
+a{color:var(--link)}
+code,kbd,pre,.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace;font-size:.88em}
+code{background:var(--panel);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px}
+img{display:block;max-width:100%;height:auto}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+header{position:sticky;top:0;z-index:20;display:flex;gap:14px;align-items:center;height:60px;padding:0 max(16px,env(safe-area-inset-left));background:var(--deep);color:#e6ebef}
+header a.brand{display:flex;gap:10px;align-items:center;color:#fff;text-decoration:none;font-weight:600;white-space:nowrap}
+header img{width:32px;height:32px}
+#menu{display:none;background:none;border:1px solid #50606c;border-radius:6px;height:44px;padding:0 12px;color:#fff}
+.find{position:relative;flex:1;max-width:560px;margin-left:auto}
+#q{width:100%;height:42px;border-radius:6px;border:1px solid #50606c;background:#1c2730;color:#fff;padding:0 12px;font-size:16px}
+#q::placeholder{color:#a3b0ba}
+#hits{position:absolute;top:48px;right:0;left:0;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 14px 34px #0006;max-height:70vh;overflow:auto;display:none}
+#hits a{display:block;padding:9px 14px;color:inherit;text-decoration:none;border-bottom:1px solid var(--line)}
+#hits a:hover,#hits a.on{background:var(--panel)}#hits small{display:block;color:var(--soft)}#hits p{margin:0;padding:12px 14px}
+mark{background:var(--mark);color:#13202b;border-radius:2px}
+.shell{display:grid;grid-template-columns:250px minmax(0,1fr)}
+nav{position:sticky;top:60px;align-self:start;height:calc(100vh - 60px);overflow:auto;overscroll-behavior:contain;padding:22px 10px 40px 16px;border-right:1px solid var(--line)}
+nav a{display:block;padding:7px 10px;border-radius:6px;color:var(--ink);text-decoration:none;line-height:1.3}
+nav a:hover{background:var(--panel)}nav a.on{background:var(--hot);color:var(--bg);font-weight:600}
+main>section{padding:clamp(34px,5vw,64px) clamp(16px,4vw,56px);border-bottom:1px solid var(--line)}
+main>section>:not(p,ul,ol,.note,.cmd,.setup,.clock,.list,.tx,.steps,.out,details,.form,#done){max-width:1080px}
+.hero{background:var(--deep);color:#e6ebef;border:0!important}
+.hero p{color:#c3ced6;font-size:18px}.hero a{color:#ffb3a8}
+.note{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:12px 16px;margin:16px 0;max-width:72ch}
+.note.warn{border-color:var(--hot)}.note p:last-child{margin:0}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0}
+.tabs button,.pick{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.tabs button[aria-selected=true]{background:var(--hot);border-color:var(--hot);color:var(--bg);font-weight:600}
+.hero .tabs button{background:#1c2730;border-color:#3b4a56;color:#e6ebef}.hero .tabs button[aria-selected=true]{background:#ff6e5b;border-color:#ff6e5b;color:#0d141b}
+.tour{margin:14px 0 8px}
+.pic{position:relative;border-radius:8px;overflow:hidden;background:#1b1b1b;border:1px solid #3b4a56}
+.pic img{width:100%}
+.spot{position:absolute;padding:0;border:2px solid transparent;border-radius:5px;background:none;min-width:14px;min-height:14px}
+.spot:hover{border-color:#ffd25a;background:#ffd25a22}
+.spot[aria-pressed=true]{border-color:#ff6e5b;box-shadow:0 0 0 3px #0009,0 0 0 9999px #0006}
+.say{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;min-height:98px;padding:12px 14px;background:#1c2730;color:#e6ebef;border-radius:8px;margin-top:8px}
+.say b{display:block;font-size:18px}.say p{margin:0;color:#c3ced6;font-size:16px}.say button{width:44px;height:44px;border-radius:50%;border:1px solid #50606c;background:none;color:#fff;font-size:20px}
+.dots{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}.dots button{border:1px solid var(--line);background:none;border-radius:5px;padding:5px 10px;font-size:14px}.hero .dots button{border-color:#3b4a56}.dots button[aria-pressed=true]{background:var(--mark);color:#13202b;border-color:var(--mark)}
+.side{display:grid;grid-template-columns:minmax(0,350px) minmax(0,1fr);gap:26px;align-items:start}
+.side .where{position:sticky;top:80px}
+.side .dots{flex-direction:column}.side .dots button{text-align:left}
+figure{margin:18px 0}figure img{border-radius:8px;border:1px solid var(--line);cursor:zoom-in}figcaption{color:var(--soft);font-size:15px;margin-top:6px;max-width:72ch}
+.two>*,.fact>*{overflow-wrap:break-word}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:22px;align-items:start}.two figure{margin:8px 0}
+.wrap{overflow-x:auto;margin:14px 0}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px 14px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--soft);font-weight:600;font-size:15px}
+td:first-child code{white-space:nowrap}
+pre{background:var(--deep);color:#e6ebef;border-radius:8px;padding:14px 16px;margin:0;overflow-x:auto;line-height:1.5;font-size:14px}
+.cmd{position:relative;margin:12px 0;max-width:820px}.cmd pre{padding-right:84px;white-space:pre-wrap;overflow-wrap:anywhere}.cmd button,.copy{border:1px solid #50606c;background:#1c2730;color:#fff;border-radius:6px;padding:6px 12px;font-size:14px}.cmd button{position:absolute;right:8px;top:8px}
+#checks{list-style:none;padding:0;max-width:760px}#checks li{border-bottom:1px solid var(--line);margin:0}#checks label{display:grid;grid-template-columns:28px 1fr;gap:10px;padding:12px 0;cursor:pointer}#checks input{width:22px;height:22px;margin:3px 0;accent-color:var(--hot)}#checks input:checked+span{color:var(--soft);text-decoration:line-through}
+#done{height:8px;background:var(--panel);border-radius:4px;overflow:hidden;max-width:760px}#done i{display:block;height:100%;width:0;background:var(--hot)}
+select,.field{height:46px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:0 10px;font-size:16px;max-width:100%}
+.setup{border:1px solid var(--line);border-radius:8px;padding:16px 20px;margin:14px 0;max-width:820px}.setup dl{display:grid;grid-template-columns:130px minmax(0,1fr);gap:6px 16px;margin:0}.setup dt{color:var(--soft)}.setup dd{margin:0}
+.clock{display:grid;grid-template-columns:auto 1fr;gap:8px 20px;align-items:center;background:var(--deep);color:#e6ebef;border-radius:8px;padding:16px 20px;max-width:820px}
+.clock .big{font-size:38px;font-variant-numeric:tabular-nums;grid-column:1/-1}.clock .bar{height:18px;background:#2a3742;border-radius:4px;overflow:hidden}.clock .bar i{display:block;height:100%;background:#ffd25a}.clock span{font-size:15px}
+.list{background:#1b1b1b;border-radius:8px;padding:8px;overflow-x:auto;max-width:820px}.list button{display:block;width:100%;min-width:max-content;text-align:left;background:none;border:0;color:#b9b9b9;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;padding:7px 8px;border-radius:4px;white-space:pre}.list button:hover{background:#333}.list .cq{color:#78dc78}.list .me{background:#ffd25a;color:#111}.list button[aria-pressed=true]{outline:2px solid #ff6e5b}
+.tx{font:16px/1.5 ui-monospace,Menlo,Consolas,monospace;background:#0b0b0b;color:#eee;padding:10px 12px;border-radius:6px;border:1px solid #444;max-width:820px;margin-top:8px;overflow-wrap:anywhere}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;max-width:900px}.steps button{border:0;border-radius:6px;background:var(--panel);padding:10px;text-align:left;min-height:78px}.steps button small{display:block;color:var(--soft)}.steps button[aria-pressed=true]{background:var(--hot);color:var(--bg)}.steps button[aria-pressed=true] small{color:inherit}
+.out{background:var(--panel);border-radius:8px;padding:14px 16px;margin-top:8px;max-width:900px;min-height:84px}
+.key{display:flex;flex-wrap:wrap;gap:8px 20px;list-style:none;padding:0}.key i{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:7px;vertical-align:-1px;border:1px solid #0008}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;max-width:820px}.form label{font-size:15px;color:var(--soft)}.form input,.form select{display:block;width:100%;height:46px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);padding:0 10px;font-size:16px}
+.cmp{position:relative;max-width:480px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}.cmp img{width:100%}.cmp .top{position:absolute;inset:0;clip-path:inset(0 0 0 var(--x,50%))}.cmp::after{content:"";position:absolute;top:0;bottom:0;left:var(--x,50%);width:3px;background:#ff6e5b;pointer-events:none}
+.cmp input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;touch-action:pan-y}.cmp:focus-within{outline:3px solid var(--hot)}
+.fact{display:grid;grid-template-columns:minmax(0,480px) minmax(0,1fr);gap:28px;align-items:start}
+details{border-bottom:1px solid var(--line);max-width:820px}summary{cursor:pointer;padding:12px 0;font-weight:600}details>div{padding:0 0 14px 18px}
+.tui{font-size:11.5px;line-height:1.25;white-space:pre;background:#0c1016;color:#cfd6de}
+dialog{border:0;padding:0;background:#0d141b;max-width:96vw;max-height:94vh;border-radius:8px}dialog::backdrop{background:#000c}dialog img{max-height:88vh;width:auto;max-width:96vw}dialog button{position:absolute;right:10px;top:10px;background:#0d141b;color:#fff;border:1px solid #888;border-radius:6px;min-height:44px;padding:0 14px}
+footer{padding:28px clamp(16px,4vw,56px);color:var(--soft)}
+.quiet{color:var(--soft);font-size:15px}
+@media(max-width:940px){.shell{display:block}#menu{display:block}nav{display:none;position:fixed;z-index:15;top:60px;left:0;bottom:0;height:auto;align-self:stretch;width:min(300px,86vw);background:var(--bg);box-shadow:20px 0 40px #0005}nav.open{display:block}.fact,.side{grid-template-columns:minmax(0,1fr)}.side .where{position:static}header .brand span{display:none}}
+@media(max-width:600px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.say{grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;min-height:150px}.setup dl{grid-template-columns:1fr;gap:0}.setup dt{margin-top:8px}th,td{padding-right:8px}.clock .big{font-size:28px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media print{header,nav,.tabs,.dots,.say button,#checks input{display:none}.shell{display:block}main>section{break-inside:auto}body{font-size:11pt}}
+</style>
+</head>
+<body>
+<header>
+<button id="menu" aria-expanded="false" aria-controls="toc">Contents</button>
+<a class="brand" href="#top"><img src="img/icon.png" alt=""><span>Dispatch manual</span></a>
+<div class="find"><input id="q" type="search" placeholder="Search the manual (press /)" aria-label="Search the manual" autocomplete="off"><div id="hits"></div></div>
+</header>
+<div class="shell">
+<nav id="toc" aria-label="Contents"></nav>
+<main>
+
+<section class="hero" id="top" data-t="Take the tour">
+<h1>Dispatch, your HF text station in one window</h1>
+<p>Dispatch works FT8, FT4, JS8, RTTY and CW, listens to shortwave, and sends messages in its own mode, also called Dispatch. It puts the reports it hears on a map. Click any part of the picture to see what it does.</p>
+<div id="tour"></div>
+<p class="quiet" style="color:#a3b0ba">This manual is for version 0.4.1. The pictures are of the real program, decoding practice signals made for this manual. The stations and messages in them are made up.</p>
+</section>
+
+<section id="install" data-t="Install">
+<h2>Install</h2>
+<p>Download the package for your computer from the <a href="https://github.com/WhiteTalonIndustries/Dispatch/releases">releases page</a>. This is a test build: expect rough edges.</p>
+<div class="tabs" data-tabs="os"><button>macOS</button><button>Windows</button><button>Linux</button></div>
+<div data-pane="os">
+<p>You need macOS 11 or later.</p>
+<ol><li>Unzip the package and move <b>Dispatch.app</b> to Applications.</li>
+<li>Open it. Apple hasn't checked the app, so macOS stops it the first time.
+<ul><li><b>macOS 15 and later:</b> dismiss the warning, then go to System Settings → Privacy &amp; Security → “Dispatch was blocked” → <b>Open Anyway</b>.</li><li><b>macOS 14 and earlier:</b> Control-click the app, then choose <b>Open</b> and Open again.</li></ul></li>
+<li>Allow the <b>microphone</b> when asked. That is how Dispatch hears the radio.</li>
+<li>Allow the <b>local network</b> too if you will use <a href="#tak">TAK</a>.</li></ol>
+<p>If you'd rather clear the block in Terminal:</p>
+<div class="cmd"><pre>xattr -dr com.apple.quarantine /Applications/Dispatch.app</pre></div>
+<p>The terminal tools are in the package's <code>bin</code> folder. The terminal app you run them from needs the microphone permission as well.</p>
+</div>
+<div data-pane="os">
+<div class="note"><p>The Windows version is built but is still waiting for its first test reports. Please say what works and what doesn't.</p></div>
+<ol><li>Unzip the folder anywhere and double-click <b>Dispatch.exe</b>.</li>
+<li>If Windows says “Windows protected your PC”, click <b>More info</b>, then <b>Run anyway</b>. The program isn't signed.</li>
+<li>For a Digirig Mobile, install the Silicon Labs CP210x driver if no COM port appears in Device Manager → Ports.</li></ol>
+<p>Not on Windows yet: transmit keying through a Digirig Lite (use VOX meanwhile), and the terminal version.</p>
+<p>If the window doesn't open, try another graphics system from a Command Prompt in the Dispatch folder:</p>
+<div class="cmd"><pre>set WGPU_BACKEND=gl
+Dispatch.exe --console</pre></div>
+</div>
+<div data-pane="os">
+<p>You need a 64-bit Intel or AMD computer with glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36 or newer. For a Raspberry Pi, build it from the source with <code>packaging/build-linux.sh</code>.</p>
+<ol><li>Unpack the package and run the installer in its folder. It puts the programs in <code>~/.local/bin</code> and adds a menu entry.
+<div class="cmd"><pre>./install.sh</pre></div></li>
+<li>For radio control and Digirig Mobile keying, allow yourself to use serial ports, then log out and in:
+<div class="cmd"><pre>sudo usermod -aG dialout $USER</pre></div></li>
+<li>For Digirig Lite keying, add its rule:
+<div class="cmd"><pre>sudo cp 99-dispatch-digirig.rules /etc/udev/rules.d/ &amp;&amp; sudo udevadm control --reload</pre></div></li></ol>
+</div>
+</section>
+
+<section id="first" data-t="First run">
+<h2>First run, step by step</h2>
+<p>Tick these off as you go. This page remembers them in your browser.</p>
+<div id="done"><i></i></div>
+<ul id="checks"></ul>
+<div class="note warn"><p><b>Transmitting needs an amateur radio licence.</b> You are the control operator, also when Dispatch transmits on its own. Without a licence you can still receive in every mode.</p></div>
+<figure><img src="img/first.webp" width="2200" height="1440" alt="Dispatch at its first start, with the Radio panel open on the right" loading="lazy"><figcaption>The first start. The Radio panel is open because there is no callsign yet.</figcaption></figure>
+<h3>Is your clock right?</h3>
+<p>FT8, FT4, JS8 and Dispatch send in time slots, so your computer's clock must be right: within a second for FT8 and JS8, and half a second for Dispatch. Turn on automatic time in your system settings. This is your computer's clock now:</p>
+<div class="clock"><div class="big" id="utc"></div><span>FT8, JS8 <b id="s15"></b></span><div class="bar"><i id="b15"></i></div><span>Dispatch, 30 s</span><div class="bar"><i id="b30"></i></div></div>
+<p class="quiet">Compare it with a clock you trust, such as WWV on 5, 10 or 15 MHz (in SWL mode). In FT8, the DT column should be within about ±0.5 s for most stations.</p>
+</section>
+
+<section id="radio" data-t="Connect your radio">
+<h2>Connect your radio</h2>
+<p>Dispatch needs three things from a radio: its receive audio, a way to send it audio, and a way to key it. Control of the frequency (CAT) is optional.</p>
+<h3>What to do for your radio</h3>
+<label for="rig">Radio</label><br><select id="rig" style="width:min(100%,420px)"></select>
+<div class="setup" id="setup"></div>
+<p>Then choose the same radio in <b>⚙ Radio</b>. That sets the keying, the CAT protocol and the CAT rate for you.</p>
+<h3>Set the levels</h3>
+<ol><li><b>Receive:</b> press Start on a quiet frequency. RX at the top right should read about <b>−30 dBFS</b>, in green. Change it with your computer's input level. Red means above −10, which is too loud. Grey means below −70, so no audio is arriving.</li>
+<li><b>Transmit:</b> start with <b>TX level</b> at −10 dBFS. Raise the radio's data input level until you have the power you want, with <b>no ALC</b> showing.</li></ol>
+<p>This command sends a steady tone while you set the level. <b>It transmits</b>, so use a dummy load or a clear frequency. Change the interface name to yours.</p>
+<div class="cmd"><pre>dispatch-station tone --rig digirig-mobile --seconds 10</pre></div>
+<h3>The Radio panel</h3>
+<p>Changes to the radio, ports and sound devices apply the next time you press Start.</p>
+<div id="paneltour"></div>
+</section>
+
+<section id="window" data-t="The main window">
+<h2>The main window</h2>
+<p>The <a href="#top">tour at the top</a> shows every button. These are the parts worth knowing well.</p>
+<h3>Frequency</h3>
+<div class="two">
+<figure><img src="img/menu_mode.webp" width="1120" height="400" alt="The mode menu" loading="lazy"><figcaption>Choose the mode. Dispatch goes to that mode's usual frequency on the band.</figcaption></figure>
+<figure><img src="img/menu_band.webp" width="1120" height="660" alt="The band menu with a frequency for each band" loading="lazy"><figcaption>Choose the band. Each shows the dial frequency it uses.</figcaption></figure>
+<figure><img src="img/dial.webp" width="880" height="280" alt="The dial frequency box" loading="lazy"><figcaption>Click the dial to type a frequency in MHz, kHz or Hz, or to read it from the radio.</figcaption></figure>
+</div>
+<p>A <code>*</code> by the dial means you set your own frequency. Choosing a band or mode goes back to the usual one. You can type 0.15 to 56 MHz; the modes that transmit accept 1.8 to 54 MHz.</p>
+<p>Dispatch only moves the radio's dial if CAT works. Press <b>CAT tune</b>, or tick <b>Follow mode and band</b> in the Radio panel. Otherwise, set the radio by hand to the frequency shown.</p>
+<h3>Waterfall</h3>
+<p>The newest sound is at the top, and it holds about 30 seconds. Left to right is the audio frequency. Click where you want to transmit: the <b style="color:var(--hot)">coral</b> marker moves there. The yellow marker is the station you are working.</p>
+<h3>Decode list</h3>
+<div class="wrap"><table><thead><tr><th>Column</th><th>What it says</th></tr></thead><tbody>
+<tr><td>UTC</td><td>Start of the time slot</td></tr><tr><td>dB</td><td>Signal strength against the noise in 2500 Hz. Negative is normal.</td></tr><tr><td>DT</td><td>How early or late the signal is, in seconds. If everyone is off by the same amount, your clock is wrong.</td></tr><tr><td>Freq</td><td>Audio frequency in Hz</td></tr><tr><td>Message</td><td>What was sent</td></tr></tbody></table></div>
+<ul class="key"><li><i style="background:#78dc78"></i>Green: a CQ, or for everyone</li><li><i style="background:#ffd25a"></i>Yellow with ◀: for you or your groups</li><li><i style="background:#ff6e5b"></i>Coral: what you sent</li><li><i style="background:#8a8a8a"></i>Grey: between others, and notes (<code>--</code>)</li><li><i style="background:#e02020"></i>Red (<code>!!</code>): something went wrong</li></ul>
+<p><b>Click</b> a line to prepare a reply. <b>Double-click</b> to prepare and send it in FT8, FT4 and JS8. Right-click to copy a line. <b>For you</b> keeps the last hour's messages to you in view, up to four.</p>
+<h3>Sending and stopping</h3>
+<p>Type in the TX box and press <kbd>Enter</kbd> or <b>Send</b>. <b>Halt TX</b> stops after the frame being sent, which can take up to 13 seconds in FT8 and JS8, or 28 in Dispatch. <b>In RTTY and CW it stops only after the whole text has gone out</b>, so keep those texts short. To stop at once, turn the radio off or pull its data cable.</p>
+<h3>Recording</h3>
+<p><b>⏺ Rec</b> saves the received audio as a WAV file in <code>~/.dispatch/recordings</code>. Press it again to stop.</p>
+</section>
+
+<section id="modes" data-t="Choose a mode">
+<h2>Which mode should you use?</h2>
+<div class="wrap"><table><thead><tr><th>You want to</th><th>Mode</th><th>Works with</th></tr></thead><tbody>
+<tr><td>Check your station, or make quick contacts</td><td><a href="#ft8">FT8</a>, <a href="#ft8">FT4</a></td><td>WSJT-X and others</td></tr>
+<tr><td>Chat, join groups, leave messages</td><td><a href="#js8">JS8</a></td><td>JS8Call</td></tr>
+<tr><td>Send a message to one station and know it arrived</td><td><a href="#dispatch">Dispatch</a></td><td>Other Dispatch stations</td></tr>
+<tr><td>Type live, the traditional way</td><td><a href="#rtty">RTTY</a>, <a href="#cw">CW</a></td><td>Any RTTY (45.45 Bd, 170 Hz) or Morse station</td></tr>
+<tr><td>Only listen</td><td><a href="#swl">SWL</a></td><td>Broadcast stations, WWV</td></tr></tbody></table></div>
+<h3 id="freq">Frequencies</h3>
+<p>These are the dial frequencies Dispatch uses, with the radio in its USB data mode (AM for SWL). Follow your own licence and band plan.</p>
+<div class="tabs" id="fm"></div><div class="wrap"><table id="ft"></table></div>
+</section>
+
+<section id="ft8" data-t="FT8 and FT4">
+<h2>FT8 and FT4: quick contacts</h2>
+<p>FT8 is the best first test, because stations are on the air all day. Transmissions take turns in 15-second slots. FT4 works the same way in 7.5-second slots.</p>
+<figure><img src="img/ft8_reply.webp" width="2200" height="1440" alt="FT8 with a reply prepared to XE1ABC" loading="lazy"><figcaption>XE1ABC called you, so their line is yellow. One click put the answer in the TX box.</figcaption></figure>
+<h3>Try it: what does a click prepare?</h3>
+<p>You are W3XYZ in grid FM18. Click a line to see what Dispatch puts in the TX box. Nothing is transmitted here.</p>
+<div class="list" id="qso"></div><div class="tx" id="qtx">TX</div><p class="quiet" id="qwhy"></p>
+<h3>Make a contact</h3>
+<ol><li>Click <b>Start</b> and wait for one or two slots.</li><li>Click a clear place in the waterfall to choose your transmit frequency.</li><li><b>Double-click a green CQ.</b> Dispatch chooses the other period, Even or Odd, and calls.</li><li>When they answer, their line turns yellow. Double-click it. Repeat until 73.</li></ol>
+<p>To call CQ yourself, press <b>CQ</b>, tick <b>Repeat</b> and press <b>Send</b>. With <b>FT8 auto-sequence</b> on, Dispatch sends each next message and answers the strongest station that calls you. It is in the Radio panel and works in FT4 too. You must be at the controls.</p>
+<figure><img src="img/ft4.webp" width="2200" height="1440" alt="FT4 with its shorter slots" loading="lazy"><figcaption>FT4: wider signals, and four slots every 30 seconds.</figcaption></figure>
+</section>
+
+<section id="js8" data-t="JS8">
+<h2>JS8: chat, groups and messages</h2>
+<p>JS8 sends free text in 15-second frames, a few words at a time. A long message takes several frames. Dispatch shows each frame as it arrives, then the whole message on a line that starts with <code>»</code>.</p>
+<figure><img src="img/js8.webp" width="2200" height="1440" alt="JS8 with messages to a group" loading="lazy"><figcaption>Reports to @EMCOMM, one of this station's groups, are yellow like messages to its own callsign.</figcaption></figure>
+<h3>Send a message</h3>
+<ul><li><b>To one station:</b> <code>K1ABC GOOD EVENING</code></li><li><b>To a group:</b> <code>@EMCOMM NET AT 1900</code></li><li><b>To everyone:</b> <code>@ALLCALL ANYONE NEAR FM18?</code></li><li><b>CQ</b> calls for anyone. <b>HB</b> sends a heartbeat, which shows others you are on the air.</li></ul>
+<p>Put your own groups under <b>My JS8 groups</b> in the Radio panel, with commas between them.</p>
+<div class="two">
+<figure><img src="img/menu_to.webp" width="980" height="570" alt="The To menu" loading="lazy"><figcaption><b>To</b> chooses a station or group. Yours come first.</figcaption></figure>
+<figure><img src="img/menu_cmd.webp" width="980" height="570" alt="The Cmd menu" loading="lazy"><figcaption><b>Cmd</b> adds a command. Scroll the list for more.</figcaption></figure>
+<figure><img src="img/menu_saved.webp" width="980" height="570" alt="The Saved menu" loading="lazy"><figcaption><b>Saved</b> holds your own texts. <code>{DX}</code> becomes the station you clicked last.</figcaption></figure>
+</div>
+<h3>Commands</h3>
+<p>Write them after a callsign, such as <code>K1ABC SNR?</code>. The other station answers by itself if its automatic replies are on.</p>
+<div class="wrap"><table><thead><tr><th>Command</th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>SNR?</code></td><td>Asks how well they hear you</td></tr><tr><td><code>GRID?</code></td><td>Asks for their grid</td></tr><tr><td><code>INFO?</code> <code>STATUS?</code></td><td>Asks for the text they set about their station or their status</td></tr><tr><td><code>HEARING?</code></td><td>Asks who they have heard lately</td></tr><tr><td><code>AGN?</code></td><td>Asks them to repeat their last transmission</td></tr>
+<tr><td><code>MSG text</code></td><td>Leaves a message in their inbox</td></tr><tr><td><code>MSG TO:CALL text</code></td><td>Leaves a message with them for another station</td></tr><tr><td><code>QUERY MSGS</code></td><td>Asks if they hold messages for you</td></tr><tr><td><code>QUERY MSG 12</code></td><td>Fetches message number 12</td></tr>
+<tr><td><code>ACK</code> <code>NACK</code> <code>RR</code> <code>QSL</code> <code>YES</code> <code>NO</code> <code>73</code></td><td>Short answers</td></tr></tbody></table></div>
+</section>
+
+<section id="dispatch" data-t="Dispatch mode">
+<h2>Dispatch mode: messages that confirm they arrived</h2>
+<p>Use this mode to pass a written message to a station you know. It calls the other station, sends the message, and repeats any part that was missed until the other station has it all. It is about 500 Hz wide and can still be read well below the noise, to about −16 dB.</p>
+<figure><img src="img/dispatch.webp" width="2200" height="1440" alt="A Dispatch message received and acknowledged" loading="lazy"><figcaption>N3GHI calls, this station answers by itself (coral), and the message arrives. <b>Messages (1)</b> at the top shows it was kept.</figcaption></figure>
+<h3>Send one</h3>
+<ol><li>Agree a time and band: <b>7.084</b> or <b>14.084 MHz</b>. The signal is always 1000–1500 Hz above the dial.</li><li>The receiving station ticks <b>Answer calls</b>. Without it, they can read the message but not confirm it, and a call goes unanswered.</li><li>Type the callsign, then the message: <code>N3GHI We will use the north road</code>.</li><li>Press <b>Send</b>, and leave it running until the link ends.</li></ol>
+<p>Text that doesn't start with a callsign is a <b>bulletin</b>: anyone can read it, it is sent twice, and nobody confirms it.</p>
+<h3>What happens on the air</h3>
+<p>Everything happens in 30-second slots. Click a step.</p>
+<div class="steps" id="ale"></div><div class="out" id="aleout"></div>
+<h3>Good to know</h3>
+<ul><li><b>Length:</b> one slot holds roughly 140 characters. Longer messages are split into up to eight parts.</li><li><b>Channel check</b> waits for two clear slots, so that you don't talk over others. Leave it on.</li><li>Dispatch calls up to five times, and gives up on a link after 20 minutes.</li><li><b>Leave a message with someone:</b> <code>N3GHI TO:K4LMN Meet at 1900</code> stores it at N3GHI for K4LMN. See <a href="#messages">Messages</a>.</li><li>Letters are sent as capitals.</li><li>Messages are not secret. Anyone can read them, and amateur rules don't allow hiding their meaning.</li></ul>
+</section>
+
+<section id="rtty" data-t="RTTY, CW and listening">
+<h2>RTTY, CW and shortwave listening</h2>
+<h3>RTTY</h3>
+<p>Click midway between the two tones. If the text is nonsense but the signal is strong, tick <b>Reverse</b>.</p>
+<figure><img src="img/rtty.webp" width="2200" height="1240" alt="RTTY text from two stations" loading="lazy"></figure>
+<h3 id="cw">CW</h3>
+<p>Click a Morse signal to read it. Set your sending <b>Speed</b> from 5 to 50 words a minute. Keep the radio in its data mode: Dispatch sends Morse as an audio tone, not through the key jack. Machine reading works best on strong, steady signals. <code>*</code> stands for a character it couldn't read. For procedure signs type <code>&lt;AR&gt;</code>, <code>&lt;SK&gt;</code>, <code>&lt;KN&gt;</code> or <code>&lt;BT&gt;</code>.</p>
+<figure><img src="img/cw.webp" width="2200" height="1240" alt="CW text from two stations" loading="lazy"></figure>
+<h3 id="swl">SWL: shortwave listening</h3>
+<p>SWL never transmits. Choose a broadcast band, step with <b>◀ ▶</b>, and pick the step size and AM, USB or LSB.</p>
+<figure><img src="img/swl.webp" width="2500" height="1240" alt="Listening to a broadcast on 49 metres" loading="lazy"></figure>
+<p>To hear it on the computer, open the Radio panel and choose your speakers in <b>SWL audio out → Play on</b>. Usually +10 to +20 dB of volume is right. The radio's own sound device can't be chosen, because its sound goes to the transmitter.</p>
+</section>
+
+<section id="reports" data-t="Reports">
+<h2>Reports</h2>
+<p>A report is one line of text that people can read and maps can use. JS8-Tactical uses the same format. Send reports in JS8 or Dispatch mode with the <b>Report</b> menu. It fills in your grid, and the time where the report has one.</p>
+<div class="two"><figure><img src="img/menu_report.webp" width="980" height="570" alt="The Report menu" loading="lazy"><figcaption>Choose a report. A callsign or group already in the TX box is kept.</figcaption></figure>
+<div><p style="margin-top:8px">1. Type the callsign or group in the TX box, or choose it with <b>To</b>.</p><p>2. Choose the report.</p><p>3. Add your text after the letters. Empty fields are not sent.</p><p>4. Press <b>Send</b>.</p></div></div>
+<figure><img src="img/report.webp" width="1960" height="110" alt="A report started for the group EMCOMM" loading="lazy"><figcaption>A SITREP started for @EMCOMM.</figcaption></figure>
+<h3>Build a report</h3>
+<p>Fill this in to see the line and its colour on the map, then copy it into Dispatch.</p>
+<div class="form"><label>To<input id="rto" value="@EMCOMM" placeholder="callsign or @group"></label><label>Report<select id="rkind"></select></label></div>
+<div class="form" id="rform" style="margin-top:12px"></div>
+<div class="tx" id="rout"></div><p style="margin-top:8px"><button class="copy" id="rcopy">Copy report</button> <span id="rcol" class="quiet"></span></p>
+<p><b>Location</b> can be a grid (<code>FM19QG</code>), MGRS, or latitude and longitude (<code>39.27,-76.64</code>). A 4-character grid is only good to about 100 km, and 6 characters to about 5 km. Set 6 characters in the Radio panel. A report with no location uses the grid its sender last gave.</p>
+</section>
+
+<section id="messages" data-t="Messages">
+<h2>Messages</h2>
+<p><b>✉ Messages</b> keeps what was sent to you: JS8 <code>MSG</code> messages, and Dispatch messages. The number is how many you haven't read. They stay after you close Dispatch.</p>
+<figure><img src="img/messages.webp" width="2200" height="1440" alt="The Messages panel with new and held messages" loading="lazy"><figcaption>Two new messages, and one held for another station.</figcaption></figure>
+<div class="wrap"><table><tbody><tr><td><b>new</b>, <b>read</b></td><td>A message for you</td></tr><tr><td><b>held</b></td><td>Left with you for another station</td></tr><tr><td><b>delivered</b></td><td>A held message that has been passed on</td></tr></tbody></table></div>
+<p>Held JS8 messages go out when that station asks with <code>QUERY MSGS</code>, if <b>Answer queries</b> is on. Held Dispatch messages go out when that station is heard, if <b>Forward held Dispatch messages</b> is on. That starts a call, so you must be at the controls.</p>
+</section>
+
+<section id="map" data-t="Map">
+<h2>Map</h2>
+<p>Press <b>Map</b> to see reports and stations. The basic map is built in and works with no internet. Drag to move, scroll to zoom, and click a mark to read it.</p>
+<figure><img src="img/js8_map.webp" width="2200" height="1440" alt="JS8 decodes on the left and the reports from them on the map" loading="lazy"><figcaption>Reports heard on JS8 appear on the map by themselves.</figcaption></figure>
+<div class="fact"><figure><img src="img/map_mark.webp" width="960" height="1448" alt="A situation report chosen on the map" loading="lazy"></figure>
+<div><h3 style="margin-top:8px">Marks</h3>
+<ul class="key" style="display:block"><li><i style="background:#f00"></i>Emergency check-in, or SITREP red</li><li><i style="background:#ff0"></i>Need, SITREP amber, or interference</li><li><i style="background:#0f0"></i>Good, or SITREP green</li><li><i style="background:#f0f"></i>SPOT and SALUTE</li><li><i style="background:#0ff"></i>Position, weather and others</li><li><i style="background:#fff;width:10px;height:10px;margin:0 9px 0 2px"></i>A station, at the grid it gave</li><li><i style="background:none;border:2px solid #8c8c96;width:12px;height:12px"></i>A US station's licence address: a guess, off at first</li></ul>
+<p>Click a mark to see the report, its distance and direction, and how exact its position is. <b>Address</b> puts the station in the TX box and sends nothing.</p>
+<p><b>Fit</b> shows every mark. <b>Home</b> goes to your grid. Point at the map to read the grid, position and distance.</p>
+<p>Marks last 24 hours, or what you set in <b>Markers last</b>. They are not kept when you close Dispatch.</p>
+<div class="note warn"><p>Anyone can transmit under any callsign. Check a report before you act on it.</p></div></div></div>
+<h3>Find a place</h3>
+<div class="fact"><figure><img src="img/map_search.webp" width="960" height="660" alt="Searching the map for Richmond" loading="lazy"></figure><div><p>The box above the map finds a callsign, a word in a report or layer, a city, a grid, MGRS, or a latitude and longitude. Press <kbd>Enter</kbd> to go to the first one.</p></div></div>
+<h3 id="osm">Streets and towns: OpenStreetMap</h3>
+<div class="fact"><div><div class="cmp" id="cmp"><img src="img/map_osm.webp" width="960" height="1448" alt="OpenStreetMap in its usual colours" loading="lazy"><img class="top" src="img/map_dark.webp" width="960" height="1448" alt="The same map in dark colours" loading="lazy"><input type="range" min="0" max="100" value="50" aria-label="Compare light and dark"></div><p class="quiet">Drag to compare light and dark.</p></div>
+<div><p>Tick <b>OpenStreetMap</b> for roads, towns and houses, and <b>Dark</b> for night use.</p><ul><li>It uses the internet while the map is open. OpenStreetMap's server sees which area you look at and your internet address.</li><li>Areas you have looked at stay on your computer, up to about 300 MB, and show without internet.</li><li>You can't download an area ahead: the rules of its free servers don't allow it. For full offline use, put the address of your own tile server in <code>~/.dispatch/osm/server.txt</code>, then untick the box and tick it again:</li></ul><div class="cmd"><pre>http://192.168.1.5/tiles/{z}/{x}/{y}.png</pre></div></div></div>
+<h3 id="layers">Your own map layers</h3>
+<p>Drop a KMZ or KML file on the window. Or press <b>Layers</b>, then <b>Show maps to download</b>, for S2 Underground's GhostMaps. Press <b>Update</b> later to get newer versions.</p>
+<div class="two"><figure><img src="img/layers.webp" width="1090" height="860" alt="The list of GhostMaps" loading="lazy"><figcaption>GhostMaps are S2 Underground's own assessments, and not for commercial use. Check their dates and sources.</figcaption></figure><figure><img src="img/layers_large.webp" width="1640" height="948" alt="The warning before a large download" loading="lazy"><figcaption>Dispatch warns you before it downloads a map over 25 MB. The limit is 150 MB.</figcaption></figure></div>
+<p>Areas are drawn as outlines, not filled. Layers stay on your computer and are never transmitted.</p>
+<h3 id="tfr">Flight restrictions (US)</h3>
+<div class="two"><figure><img src="img/tfr.webp" width="1000" height="900" alt="The list of flight restrictions" loading="lazy"><figcaption>Press <b>TFRs...</b>, then tick <b>Get TFRs from the FAA</b>. Dispatch asks every 10 minutes.</figcaption></figure><figure><img src="img/alert.webp" width="2500" height="1440" alt="An alert about a new restriction" loading="lazy"><figcaption>A new restriction within 100 km of your grid shows at the top until you dismiss it. There is no sound. You can change the distance.</figcaption></figure></div>
+<ul class="key"><li><i style="background:#f44"></i>Security, VIP</li><li><i style="background:#f90"></i>Hazards</li><li><i style="background:#fd4"></i>Air shows, sports</li><li><i style="background:#4af"></i>Space</li><li><i style="background:#b6f"></i>Drones</li><li>Dim: not in effect now</li></ul>
+<div class="note warn"><p><b>For awareness only, never for flight planning.</b> The list can be behind, and some restrictions have no outline to draw. Ground stops and airport closures aren't included. The NOTAM is the authority.</p></div>
+<h3 id="night">Night light</h3>
+<div class="fact"><figure><img src="img/night.webp" width="1000" height="1060" alt="The Night light window" loading="lazy"></figure><div><p><b>Night light</b> shows when it gets dark, how bright the night is, when the moon is up, and which way its shadows fall. It covers 14 nights at a time and needs no internet.</p><ul><li><b>Home</b> uses your grid. <b>Middle of map</b> uses the place on screen.</li><li>Choose the cloud cover and the light standard at the top.</li><li>EENT is when evening twilight ends. BMNT is when morning twilight begins.</li></ul><p>It is an estimate for flat, open ground. Local times leave out daylight saving, so add an hour in summer if you use it.</p></div></div>
+</section>
+
+<section id="tak" data-t="TAK">
+<h2>Share the map with TAK</h2>
+<p>ATAK is known to work in both directions. WinTAK hasn't been tried yet. You need no plugin. Both devices must be on the same local network, and TAK Server isn't supported. Everything here is off until you turn it on, under <b>TAK map</b> in the Radio panel.</p>
+<h3>From Dispatch to TAK</h3>
+<ol><li>Tick <b>Send reports heard to TAK</b>.</li><li>Press <b>Test</b>. A marker at your grid should appear in TAK. It goes stale after 5 minutes.</li><li>If it doesn't appear, type the device's address in <b>Send to</b>, such as <code>192.168.1.20:4242</code>, and add a UDP input on that port in TAK.</li></ol>
+<p><b>Also stations heard</b> adds the stations as white markers. <b>Remove my markers</b> asks TAK to delete what Dispatch sent.</p>
+<h3>From TAK to Dispatch</h3>
+<p>Tick <b>Show TAK devices' markers on my map</b>. In TAK, send a marker to everyone. It appears in Dispatch as a diamond, and drawings appear as outlines. They are only shown: never transmitted, saved or passed on.</p>
+<div class="note warn"><p>TAK on a local network has no passwords, and a lost packet can leave out a hazard zone. Don't make safety decisions from what Dispatch shows. Many guest and public Wi-Fi networks also keep devices from seeing each other.</p></div>
+</section>
+
+<section id="auto" data-t="Automatic operation">
+<h2>Automatic operation</h2>
+<p>All of this is off until you turn it on in the Radio panel. <b>AUTO TX</b> shows at the top when Dispatch transmits by itself.</p>
+<div class="wrap"><table><thead><tr><th>Setting</th><th>What it does</th><th>Must you be there?</th></tr></thead><tbody>
+<tr><td>Answer queries (JS8)</td><td>Answers <code>SNR?</code>, <code>GRID?</code> and other questions, and confirms messages. It doesn't answer questions to @ALLCALL.</td><td>No</td></tr>
+<tr><td>Answer Dispatch calls</td><td>Accepts calls to you and confirms messages</td><td>No</td></tr>
+<tr><td>Acknowledge heartbeats (JS8)</td><td>Tells stations how well you hear their heartbeat. <b>Answer queries</b> must be on too.</td><td>No</td></tr>
+<tr><td>FT8 auto-sequence</td><td>Sends the next message of a contact</td><td><b>Yes</b></td></tr>
+<tr><td>Forward held Dispatch messages</td><td>Calls a station when it is heard, to deliver its messages</td><td><b>Yes</b></td></tr>
+<tr><td>Beacon every … min</td><td>Sends a JS8 heartbeat, a CQ in FT8, RTTY or CW, or a Dispatch sounding (at most once an hour). 0 is off.</td><td><b>Yes</b></td></tr></tbody></table></div>
+<p>The last column follows US rule 97.221(c), as Dispatch's authors read it. It isn't legal advice, and other countries differ. <b>INFO</b> and <b>STATUS</b> are the texts sent when someone asks for them.</p>
+</section>
+
+<section id="terminal" data-t="Terminal version">
+<h2>Terminal version and tools</h2>
+<p><code>dispatch-tui</code> is the same station in a terminal, on macOS and Linux. It shares its settings, log and messages with the window. The map is only in the window. Don't run both on one radio at once.</p>
+<div class="wrap"><pre class="tui"><span style="color:brightwhite;background:#4a86d8;font-weight:700;"> W3XYZ FT8 40m | 7.074 MHz DIG | RX | 03:17:43 even 13s | RX -41.7 dBFS |                                             </span>
+<span style="color:#000000;background:#000000;">▀▀▀▀▀▀▀▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#000087;background:#000000;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#000087;">▀▀</span><span style="color:#000087;background:#0000af;">▀▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#005faf;background:#0000af;">▀</span><span style="color:#000087;background:#000087;">▀▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#000087;background:#000087;">▀▀</span><span style="color:#005faf;background:#005faf;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#0000af;background:#000000;">▀</span><span style="color:#000087;background:#0000af;">▀▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#0000af;background:#0000af;">▀▀</span><span style="color:#0000af;background:#005faf;">▀▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#005faf;background:#0000af;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#000087;background:#005faf;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#0000af;background:#000000;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#000087;background:#005faf;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#0087af;background:#0000af;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000087;background:#005faf;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#000087;background:#000087;">▀▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#000087;background:#000087;">▀▀</span><span style="color:#0000af;background:#005faf;">▀▀</span><span style="color:#000087;background:#005faf;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#000087;background:#0000af;">▀▀</span><span style="color:#000087;background:#000087;">▀▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#000000;background:#000087;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#000087;background:#000000;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#00005f;background:#000087;">▀▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#000000;background:#000087;">▀</span><span style="color:#00005f;background:#00005f;">▀▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#000087;background:#000000;">▀</span><span style="color:#000000;background:#00005f;">▀▀</span><span style="color:#000000;background:#000000;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#000000;background:#000000;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#00005f;background:#000000;">▀▀</span><span style="color:#000000;background:#000000;">▀▀▀▀▀</span>
+<span style="color:#000000;background:#000000;">▀▀▀▀▀▀▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#000000;background:#000087;">▀▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#000000;background:#0000af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#ffff00;background:#005faf;">▀</span><span style="color:#000087;background:#00d7af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#005faf;background:#005faf;">▀</span><span style="color:#005faf;background:#0000af;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000087;background:#005faf;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#000087;background:#0000af;">▀▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#005faf;background:#0000af;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#005faf;background:#0000af;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000000;background:#0000af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#000087;background:#005faf;">▀</span><span style="color:#000087;background:#0000af;">▀▀▀▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#000087;background:#005faf;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#000000;background:#005faf;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#000087;background:#000000;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#00005f;background:#005faf;">▀</span><span style="color:#0000af;background:#ff0000;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#000000;background:#000087;">▀</span><span style="color:#000087;background:#00005f;">▀▀</span><span style="color:#000000;background:#000087;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#000000;background:#000087;">▀</span><span style="color:#000000;background:#000000;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#0087af;background:#00afaf;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#000000;background:#00005f;">▀▀</span><span style="color:#00005f;background:#000000;">▀▀▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#000087;background:#000000;">▀</span><span style="color:#000000;background:#000000;">▀▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#000000;background:#000000;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#000000;background:#000000;">▀▀▀▀▀</span>
+<span style="color:#000000;background:#000000;">▀▀▀▀▀▀▀▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#000000;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#005faf;background:#005faf;">▀</span><span style="color:#0000af;background:#0087af;">▀</span><span style="color:#00d7af;background:#00d7af;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000000;background:#000000;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#0000af;background:#000087;">▀▀</span><span style="color:#00afaf;background:#ff0000;">▀</span><span style="color:#005faf;background:#00d7af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#0000af;background:#0087af;">▀</span><span style="color:#000087;background:#005faf;">▀▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#005faf;background:#0000af;">▀</span><span style="color:#000087;background:#0087af;">▀</span><span style="color:#000000;background:#005faf;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#005faf;background:#0000af;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#005faf;background:#005faf;">▀</span><span style="color:#005faf;background:#0000af;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#005faf;background:#0000af;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#00d7af;background:#00d7af;">▀</span><span style="color:#0000af;background:#00afaf;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#005faf;background:#0000af;">▀</span><span style="color:#00005f;background:#005faf;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0087af;background:#0000af;">▀</span><span style="color:#00d7af;background:#ffff00;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#005faf;background:#005faf;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#000000;background:#0000af;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#00afaf;background:#00005f;">▀</span><span style="color:#ffaf00;background:#ffaf00;">▀</span><span style="color:#000000;background:#005faf;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#000087;background:#000000;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#000000;background:#000000;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#00d7af;background:#00d7af;">▀</span><span style="color:#000000;background:#000087;">▀</span><span style="color:#000000;background:#0000af;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#000087;background:#000000;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#000000;background:#000000;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#000000;background:#00005f;">▀▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#000000;background:#000000;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#000000;background:#000000;">▀▀▀</span>
+<span style="color:#000000;background:#000000;">▀▀▀▀▀▀▀▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#00d7af;background:#0000af;">▀</span><span style="color:#ffff00;background:#00afaf;">▀</span><span style="color:#0000af;background:#ffff00;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#0000af;background:#0087af;">▀</span><span style="color:#005faf;background:#005faf;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#ff0000;background:#ff0000;">▀</span><span style="color:#0000af;background:#ffff00;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000087;background:#005faf;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#005faf;background:#00005f;">▀</span><span style="color:#000087;background:#000000;">▀</span><span style="color:#000000;background:#0000af;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#00005f;background:#00005f;">▀▀</span><span style="color:#0087af;background:#00005f;">▀</span><span style="color:#ffff00;background:#ffff00;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#00005f;background:#005faf;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#000087;background:#000087;">▀▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#0000af;background:#00d7af;">▀</span><span style="color:#ffff00;background:#00afaf;">▀</span><span style="color:#ffff00;background:#0000af;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#000087;background:#000087;">▀▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#000087;background:#000000;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#005faf;background:#00005f;">▀</span><span style="color:#000087;background:#00afaf;">▀</span><span style="color:#005faf;background:#ffaf00;">▀</span><span style="color:#ffaf00;background:#000087;">▀</span><span style="color:#00afaf;background:#000087;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#00afaf;background:#00afaf;">▀</span><span style="color:#005faf;background:#0087af;">▀</span><span style="color:#000000;background:#000000;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#000000;background:#000000;">▀▀▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#000000;background:#000000;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#000000;background:#000000;">▀▀▀▀▀▀▀</span>
+<span style="color:#000000;background:#000000;">▀▀▀▀▀▀▀▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000087;background:#00005f;">▀▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#0000af;background:#000000;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#00afaf;background:#00d7af;">▀</span><span style="color:#0087af;background:#0087af;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#000000;background:#0000af;">▀</span><span style="color:#000087;background:#005faf;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#0000af;background:#0000af;">▀▀</span><span style="color:#ffff00;background:#ff0000;">▀</span><span style="color:#ffff00;background:#0087af;">▀</span><span style="color:#00afaf;background:#0000af;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#000087;background:#005faf;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#005faf;background:#0000af;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#005faf;background:#005faf;">▀</span><span style="color:#000087;background:#005faf;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#005faf;background:#0000af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#000087;background:#005faf;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#ffff00;background:#005faf;">▀</span><span style="color:#005faf;background:#00d7af;">▀</span><span style="color:#0000af;background:#00afaf;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#000087;background:#0000af;">▀▀▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀▀</span><span style="color:#000087;background:#005faf;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#000087;background:#005faf;">▀</span><span style="color:#005faf;background:#0087af;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#00d7af;background:#0000af;">▀</span><span style="color:#0087af;background:#ffff00;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000087;background:#000087;">▀▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#000087;background:#0000af;">▀▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000087;background:#00005f;">▀▀</span><span style="color:#00afaf;background:#ffff00;">▀</span><span style="color:#ffaf00;background:#00d7af;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#0087af;background:#00d7af;">▀</span><span style="color:#00d7af;background:#000087;">▀</span><span style="color:#000000;background:#000000;">▀</span><span style="color:#000000;background:#00005f;">▀▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#000000;background:#000087;">▀</span><span style="color:#000000;background:#00005f;">▀▀</span><span style="color:#000000;background:#000000;">▀▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#000000;background:#000000;">▀▀▀▀▀▀▀▀</span>
+<span style="color:#000000;background:#000000;">▀▀▀▀▀▀▀▀</span><span style="color:#000000;background:#00005f;">▀▀</span><span style="color:#000087;background:#00005f;">▀▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#00005f;background:#005faf;">▀</span><span style="color:#005faf;background:#0000af;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#ffff00;background:#005faf;">▀</span><span style="color:#00d7af;background:#ffaf00;">▀</span><span style="color:#0000af;background:#0000af;">▀▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#005faf;background:#005faf;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#000087;background:#ff0000;">▀</span><span style="color:#ff0000;background:#005faf;">▀</span><span style="color:#005faf;background:#000087;">▀▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#0000af;background:#005faf;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#000087;background:#005faf;">▀</span><span style="color:#005faf;background:#005faf;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#000087;">▀▀</span><span style="color:#000000;background:#000087;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#005faf;background:#0000af;">▀</span><span style="color:#0000af;background:#000000;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#000087;background:#005faf;">▀</span><span style="color:#005faf;background:#00d7af;">▀</span><span style="color:#00d7af;background:#ffff00;">▀</span><span style="color:#00afaf;background:#0000af;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#005faf;background:#000087;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#000087;background:#000087;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#ffff00;background:#0000af;">▀</span><span style="color:#00d7af;background:#ffff00;">▀</span><span style="color:#00005f;background:#005faf;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#0000af;background:#0000af;">▀▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#000087;background:#000087;">▀▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#00005f;background:#0000af;">▀</span><span style="color:#000000;background:#000087;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#000087;background:#0000af;">▀</span><span style="color:#ffaf00;background:#ffaf00;">▀</span><span style="color:#005faf;background:#ffff00;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#0000af;background:#0000af;">▀</span><span style="color:#0000af;background:#000087;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#000087;background:#000000;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#000000;background:#000087;">▀</span><span style="color:#000087;background:#00005f;">▀</span><span style="color:#00005f;background:#00005f;">▀</span><span style="color:#00afaf;background:#005faf;">▀</span><span style="color:#005faf;background:#00afaf;">▀</span><span style="color:#000000;background:#000087;">▀</span><span style="color:#00005f;background:#000087;">▀</span><span style="color:#000000;background:#000000;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#0000af;background:#00005f;">▀</span><span style="color:#000087;background:#000000;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#00005f;background:#000000;">▀</span><span style="color:#000000;background:#000000;">▀</span><span style="color:#000000;background:#00005f;">▀</span><span style="color:#000000;background:#000000;">▀▀▀▀▀▀▀</span>
+<span style="color:#8a94a0;">───────────────────500─────────────────1000────────────────1500───────</span><span style="color:brightwhite;background:#ff7a6b;">──</span><span style="color:#8a94a0;">──────2000────────────────2500────────────────</span>
+<span> 24 03:16:30  +1 +0.2 2109 G4XYZ K4LMN EM73                                                                           </span>
+<span style="color:#6fd08c;"> 23 03:16:30  -4 +0.1 1309 CQ POTA N5DEF EM12                                                                         </span>
+<span> 22 03:16:30  -6 +0.1 1688 K7QRS W9ABC EN52                                                                           </span>
+<span style="color:#6fd08c;"> 21 03:16:30  +0 -0.0  744 CQ K1ABC FN42                                                                              </span>
+<span style="color:#6fd08c;"> 20 03:16:30  -5 +0.3 2466 CQ VE3XYZ FN03                                                                             </span>
+<span> 19 03:16:30  -7 +0.4  456 JA1XYZ W6TUV R-15                                                                          </span>
+<span style="color:#6fd08c;"> 18 03:16:45  +2 +0.2 1931 CQ N0JKL DN70                                                                              </span>
+<span style="color:#6fd08c;"> 17 03:16:45  -3 +0.1 1522 CQ K7QRS CN87                                                                              </span>
+<span style="color:#0c1016;background:#e0b84c;font-weight:700;"> 16 03:16:45  -5 +0.3 1200 W3XYZ XE1ABC EK09                                                                          </span>
+<span> 15 03:16:45  -4 -0.0  744 K1ABC W8GHI EN82                                                                           </span>
+<span style="color:#6fd08c;"> 14 03:16:45  -5 +0.4 2650 CQ PY2ABC GG66                                                                             </span>
+<span style="color:#6fd08c;"> 13 03:16:45  -9 +0.1 1044 CQ DX G4XYZ IO91                                                                           </span>
+<span> 12 03:17:00  +2 +0.2 2109 G4XYZ K4LMN RR73                                                                           </span>
+<span> 11 03:17:00  -8 +0.1 1688 K7QRS W9ABC R-08                                                                           </span>
+<span style="color:#6fd08c;"> 10 03:17:00  -4 +0.1 1309 CQ POTA N5DEF EM12                                                                         </span>
+<span>  9 03:17:00  +2 -0.0  741 W8GHI K1ABC -07                                                                            </span>
+<span style="color:#6fd08c;">  8 03:17:00  -6 +0.3 2466 CQ VE3XYZ FN03                                                                             </span>
+<span style="color:#6fd08c;">  7 03:17:00  -8 +0.4  456 CQ W6TUV CM87                                                                              </span>
+<span style="color:#6fd08c;">  6 03:17:15  +3 +0.2 1931 CQ N0JKL DN70                                                                              </span>
+<span style="color:#0c1016;background:#e0b84c;font-weight:700;">  5 03:17:15  -7 +0.3 1200 W3XYZ XE1ABC EK09                                                                          </span>
+<span>  4 03:17:15  -5 +0.1 1522 W9ABC K7QRS RR73                                                                           </span>
+<span>  3 03:17:15  -3 +0.4 2300 N5DEF W4OPQ EM83                                                                           </span>
+<span>  2 03:17:15  -5 -0.0  744 K1ABC W8GHI R-02                                                                           </span>
+<span style="color:#6fd08c;">  1 03:17:15  -8 +0.1 1044 CQ DX G4XYZ IO91                                                                           </span>
+<span style="color:#8a94a0;">Receiving [even]  TX 1800 Hz                                                                                          </span>
+<span style="font-weight:700;">&gt; </span><span style="color:#0c1016;background:#cfd6de;font-weight:700;"> </span><span>                                                                                                                   </span></pre></div>
+<p class="quiet">Type a command, or type text to send it. <kbd>Tab</kbd> changes the mode, and <kbd>Ctrl</kbd>+<kbd>X</kbd> halts.</p>
+<h3>Commands</h3>
+<input id="cf" class="field" type="search" placeholder="Filter commands, such as tak or tune" aria-label="Filter commands" style="width:min(100%,420px)">
+<div class="wrap"><table id="ct"><thead><tr><th>Command</th><th>What it does</th></tr></thead><tbody></tbody></table></div>
+<h3>Practise without a radio</h3>
+<p>Dispatch can play recordings as if they came from a radio. Anything you send goes nowhere. Each file is one 15-second slot, as <code>dispatch-station record</code> saves them. The pictures in this manual were made this way.</p>
+<div class="cmd"><pre>dispatch-gui --replay FOLDER</pre></div>
+</section>
+
+<section id="help" data-t="Fix a problem">
+<h2>Fix a problem</h2>
+<input id="hf" class="field" type="search" placeholder="Filter, such as microphone or CAT" aria-label="Filter problems" style="width:min(100%,420px)">
+<div id="faq"></div>
+<h3>Report a problem</h3>
+<p>Say what you did, what happened, and what you expected. Add your system, radio and interface, and a screenshot. These files help too, but read them first: they hold callsigns and messages.</p>
+<div class="wrap"><table><thead><tr><th>File</th><th>What is in it</th></tr></thead><tbody>
+<tr><td><code>ALL.TXT</code></td><td>Everything heard and sent</td></tr><tr><td><code>crash.log</code></td><td>What went wrong, if Dispatch stopped by itself</td></tr><tr><td><code>tui.log</code></td><td>Problems in the terminal version</td></tr><tr><td><code>gui.conf</code></td><td>Your settings</td></tr><tr><td><code>inbox.txt</code></td><td>Your messages</td></tr><tr><td><code>recordings</code>, <code>layers</code>, <code>tfr</code>, <code>osm</code></td><td>Folders for recordings, map layers, flight restrictions and map tiles</td></tr></tbody></table></div>
+<p>They are all in the <code>.dispatch</code> folder in your home folder (<code>%USERPROFILE%\.dispatch</code> on Windows). Copy that folder to back up your station.</p>
+</section>
+
+<section id="words" data-t="Words and credits">
+<h2>Words used here</h2>
+<div class="wrap"><table><tbody>
+<tr><td><b>ALC</b></td><td>The radio's own power limiter. If it moves in data modes, your audio is too loud.</td></tr>
+<tr><td><b>ALE</b></td><td>Automatic link establishment: two stations calling, answering and confirming without help</td></tr>
+<tr><td><b>CAT</b></td><td>Control of the radio's frequency and mode by the computer</td></tr>
+<tr><td><b>dBFS</b></td><td>Audio level below the loudest the computer can handle. 0 is the top.</td></tr>
+<tr><td><b>Digirig</b></td><td>A small sound card and keying interface between radio and computer</td></tr>
+<tr><td><b>DX</b></td><td>Here, the station you are working</td></tr>
+<tr><td><b>Grid</b></td><td>A Maidenhead locator, such as FM18 or FM18LV</td></tr>
+<tr><td><b>PTT</b></td><td>Push to talk: switching the radio to transmit</td></tr>
+<tr><td><b>Slot</b></td><td>The fixed time a transmission starts and ends in</td></tr>
+<tr><td><b>SNR</b></td><td>Signal strength compared with the noise</td></tr>
+<tr><td><b>TFR</b></td><td>Temporary flight restriction</td></tr>
+<tr><td><b>VOX</b></td><td>The radio keys itself when it hears audio</td></tr></tbody></table></div>
+<h3>Credits and licences</h3>
+<p>Dispatch's application is free software under GPL-3.0-or-later, and its core is under MIT. The full list is in <code>THIRD-PARTY-LICENSES.txt</code> in the package.</p>
+<ul><li>Map tiles in the pictures: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, under the Open Database License</li><li>Built-in map: Natural Earth, public domain</li><li>GhostMaps: S2 Underground, CC BY-NC-SA 4.0</li><li>Flight restrictions: US Federal Aviation Administration</li></ul>
+</section>
+<footer>Dispatch 0.4.1 manual. It works without internet: keep the <code>manual</code> folder together.</footer>
+</main></div>
+<dialog id="zoom"><img alt=""><button>Close</button></dialog>
+<script>
+{
+const RADIOS=[
+{id:"ft817",name:"Yaesu FT-817 / FT-818",baud:4800,cat:true,key:"Line",usb:false,connect:"Digirig audio socket -> 6-pin mini-DIN DATA jack (rear). Digirig serial socket -> 8-pin mini-DIN ACC jack (rear), for CAT.",serial:"logic levels",mode:"DIG (DIG MODE: USER-U)",settings:["CAT RATE: 4800 (or set the same rate here)", "DIG MODE: USER-U", "DIG MIC (data input level): raise until the power you want is reached with the transmit level here at -10 dBFS", "Transmit in DIG: in USB the radio takes audio from the microphone, not the DATA jack"]},
+{id:"ft857",name:"Yaesu FT-857 / FT-857D",baud:4800,cat:true,key:"Line",usb:false,connect:"Digirig audio socket -> 6-pin mini-DIN DATA jack (rear). Digirig serial socket -> 8-pin mini-DIN CAT jack (rear).",serial:"logic levels",mode:"DIG (menu 038 DIG MODE: USER-U)",settings:["019 CAT RATE: 4800", "037 DIG GAIN: about 35, then set the transmit level here for no ALC", "038 DIG MODE: USER-U", "040 DIG VOX: only if keying by VOX", "Transmit in DIG: in USB the DATA jack audio is ignored", "Tuner on the rear CAT jack? Put CAT on the front RJ-45 mic jack instead (menu MIC SEL: CAT)", "No CAT cable: audio and PTT still work through the DATA cable; set the dial by hand"]},
+{id:"ft897",name:"Yaesu FT-897 / FT-897D",baud:4800,cat:true,key:"Line",usb:false,connect:"Digirig audio socket -> 6-pin mini-DIN DATA jack (rear). Digirig serial socket -> 8-pin mini-DIN CAT jack (rear).",serial:"logic levels",mode:"DIG (menu 038 DIG MODE: USER-U)",settings:["019 CAT RATE: 4800", "037 DIG GAIN: about 35, then set the transmit level here for no ALC", "038 DIG MODE: USER-U", "040 DIG VOX: only if keying by VOX", "Transmit in DIG: in USB the DATA jack audio is ignored", "Tuner on the rear CAT jack? Put CAT on the front RJ-45 mic jack instead (menu MIC SEL: CAT)", "No CAT cable: audio and PTT still work through the DATA cable; set the dial by hand"]},
+{id:"ft891",name:"Yaesu FT-891",baud:4800,cat:true,key:"Line",usb:false,connect:"Digirig audio socket -> 6-pin mini-DIN RTTY/DATA jack (rear). CAT: the radio's own USB port (its 'Enhanced' serial port), or the Digirig DR-891.",serial:"not used (CAT over the radio's USB)",mode:"DATA-U",settings:["CAT RATE: 4800 (or set the same rate here)", "Data input from the rear jack (DATA IN SELECT: REAR)", "Data PTT from the rear jack (DATA PTT SELECT: DAKY)", "Data mode: OTHERS, with DATA-U selected by MODE"]},
+{id:"ft991",name:"Yaesu FT-991 / FT-991A",baud:4800,cat:true,key:"Cat",usb:true,connect:"One USB cable to the radio: its sound card ('USB Audio CODEC') and its Enhanced serial port for CAT. A Digirig on the 6-pin DATA jack also works.",serial:"not used",mode:"DATA-U",settings:["CAT RATE: 4800 (or set the same rate here)", "Data input: USB (or REAR with a Digirig)", "Data PTT: by CAT (RTS/DTR off)", "Data mode: OTHERS; select DATA-U", "Here: Audio in / out = the radio's USB Audio CODEC"]},
+{id:"ft710",name:"Yaesu FT-710",baud:38400,cat:true,key:"Cat",usb:true,connect:"One USB cable to the radio: its sound card and its Enhanced serial port for CAT.",serial:"not used",mode:"DATA-U",settings:["CAT RATE: 38400 (or set the same rate here)", "Data input: USB", "Select DATA-U", "Here: Audio in / out = the radio's USB Audio CODEC"]},
+{id:"ftdx10",name:"Yaesu FTDX10",baud:38400,cat:true,key:"Cat",usb:true,connect:"One USB cable to the radio: its sound card and its Enhanced serial port for CAT.",serial:"not used",mode:"DATA-U",settings:["CAT RATE: 38400 (or set the same rate here)", "Data input: USB", "Select DATA-U", "Here: Audio in / out = the radio's USB Audio CODEC"]},
+{id:"ic7300",name:"Icom IC-7300",baud:19200,cat:true,key:"Cat",usb:true,connect:"One USB cable to the radio (its sound card and CI-V). With a Digirig: audio socket -> 13-pin ACC jack, serial socket -> 3.5 mm REMOTE (CI-V) jack.",serial:"CI-V",mode:"USB-D (USB with DATA on)",settings:["CI-V Address: 94h", "CI-V Baud Rate (USB port: CI-V USB Baud Rate): 19200, or set the same rate here", "CI-V Transceive: OFF", "DATA MOD: USB (or ACC with a Digirig)", "Here: Audio in / out = the radio's USB Audio CODEC"]},
+{id:"ic705",name:"Icom IC-705",baud:19200,cat:true,key:"Cat",usb:true,connect:"One USB cable to the radio (its sound card and CI-V); a Digirig is not needed.",serial:"not used",mode:"USB-D (USB with DATA on)",settings:["CI-V Address: A4h", "CI-V USB Baud Rate: 19200, or set the same rate here", "CI-V Transceive: OFF", "DATA MOD: USB", "Here: Audio in / out = the radio's USB Audio CODEC"]},
+{id:"ic7100",name:"Icom IC-7100",baud:19200,cat:true,key:"Cat",usb:true,connect:"One USB cable to the radio (its sound card and CI-V).",serial:"CI-V",mode:"USB-D (USB with DATA on)",settings:["CI-V Address: 88h", "CI-V USB Baud Rate: 19200, or set the same rate here", "DATA MOD: USB", "Here: Audio in / out = the radio's USB Audio CODEC"]},
+{id:"ic7610",name:"Icom IC-7610",baud:19200,cat:true,key:"Cat",usb:true,connect:"One USB cable to the radio (its sound card and CI-V).",serial:"CI-V",mode:"USB-D (USB with DATA on)",settings:["CI-V Address: 98h", "CI-V USB Baud Rate: 19200, or set the same rate here", "DATA MOD: USB", "Here: Audio in / out = the radio's USB Audio CODEC"]},
+{id:"ic7200",name:"Icom IC-7200",baud:19200,cat:true,key:"Cat",usb:true,connect:"One USB cable to the radio (its sound card and CI-V).",serial:"CI-V",mode:"USB-D (USB with DATA on)",settings:["CI-V Address: 76h", "CI-V baud rate: 19200, or set the same rate here", "DATA MOD: USB"]},
+{id:"ic718",name:"Icom IC-718",baud:9600,cat:true,key:"Line",usb:false,connect:"Digirig audio socket -> 13-pin ACC jack (audio and SEND for PTT). Digirig serial socket -> 3.5 mm REMOTE (CI-V) jack.",serial:"CI-V",mode:"USB",settings:["CI-V Address: 5Eh", "CI-V baud rate: 9600, or set the same rate here", "No data mode: the ACC input is used while SEND is keyed"]},
+{id:"ic706",name:"Icom IC-706 MkIIG",baud:9600,cat:true,key:"Line",usb:false,connect:"Digirig audio socket -> 6-pin mini-DIN DATA jack (rear). Digirig serial socket -> 3.5 mm REMOTE (CI-V) jack.",serial:"CI-V",mode:"USB",settings:["CI-V Address: 58h", "CI-V baud rate: 9600, or set the same rate here"]},
+{id:"ts480",name:"Kenwood TS-480",baud:9600,cat:true,key:"Line",usb:false,connect:"Digirig audio socket -> 6-pin mini-DIN DATA jack (rear; the PKS line keys the radio and selects the data input). Digirig serial socket -> DB9 COM port.",serial:"RS-232",mode:"USB",settings:["COM port speed: 9600 (or set the same rate here)", "Keying by the DATA jack's PTT line uses the data input automatically"]},
+{id:"ts590",name:"Kenwood TS-590S / TS-590SG",baud:115200,cat:true,key:"Cat",usb:true,connect:"One USB cable to the radio (its sound card and virtual COM port).",serial:"RS-232",mode:"USB-DATA (DATA on)",settings:["USB COM port speed: 115200 (or set the same rate here)", "Audio input for data: USB", "Here: Audio in / out = the radio's USB Audio CODEC"]},
+{id:"ts2000",name:"Kenwood TS-2000",baud:9600,cat:true,key:"Line",usb:false,connect:"Digirig audio socket -> 13-pin ACC2 jack (audio and PKS). Digirig serial socket -> DB9 COM port.",serial:"RS-232",mode:"USB",settings:["COM port speed: 9600 (or set the same rate here)"]},
+{id:"kx3",name:"Elecraft KX2 / KX3",baud:38400,cat:true,key:"Cat",usb:false,connect:"Digirig audio socket -> the radio's PHONES and MIC jacks (Digirig cable). Digirig serial socket -> ACC1 jack, for CAT.",serial:"RS-232",mode:"DATA A",settings:["RS232: 38400 (or set the same rate here)", "MODE: DATA, DATA MD: DATA A", "MIC BIAS: OFF; MIC gain low; set the transmit level here for no ALC"]},
+{id:"k3",name:"Elecraft K3 / K3S",baud:38400,cat:true,key:"Cat",usb:false,connect:"Digirig audio socket -> LINE IN / LINE OUT (rear). Digirig serial socket -> RS-232 port (or the K3S's USB).",serial:"RS-232",mode:"DATA A",settings:["RS232 rate: 38400 (or set the same rate here)", "MODE: DATA, DATA MD: DATA A; MIC SEL: LINE IN"]},
+{id:"trusdx",name:"(tr)uSDX",baud:115200,cat:true,key:"Cat",usb:false,connect:"Digirig audio socket -> the radio's MIC and SPK jacks (Digirig cable). CAT: the radio's own USB port (it answers as a Kenwood TS-480).",serial:"not used (CAT over the radio's USB)",mode:"USB",settings:["CAT over USB at 115200", "Keying by CAT; VOX also works (set rig to VOX here)", "Keep the transmit level low: the radio's input is sensitive"]},
+{id:"tx500",name:"Lab599 TX-500",baud:9600,cat:true,key:"Cat",usb:false,connect:"Digirig audio and serial sockets -> the radio's Digirig cables (Lab599 cable set).",serial:"TX-500",mode:"DIG (USB)",settings:["CAT rate: 9600 (or set the same rate here)"]},
+{id:"g90",name:"Xiegu G90",baud:19200,cat:true,key:"Cat",usb:false,connect:"Through a Xiegu data interface (DE-19 / CE-19): Digirig audio to its audio jacks, CI-V on its serial port.",serial:"CI-V",mode:"USB",settings:["CI-V address: check the radio's menu (often 70h) and set the same here", "CI-V rate: 19200 (or set the same rate here)"]},
+{id:"x6100",name:"Xiegu X6100",baud:19200,cat:true,key:"Cat",usb:true,connect:"The radio's USB port (CI-V and, with current firmware, its sound card); or a Digirig on its audio jacks.",serial:"CI-V",mode:"USB-D / U-DIG",settings:["CI-V address: check the radio's menu (often 70h) and set the same here", "CI-V rate: 19200 (or set the same rate here)"]},
+{id:"other-line",name:"Other radio, Digirig cable with PTT line",baud:0,cat:false,key:"Line",usb:false,connect:"Digirig audio socket -> radio's 6-pin mini-DIN DATA jack (rear): receive audio, transmit audio and the PTT line.",serial:"not used",mode:"the radio's data / USB mode",settings:["Set the frequency by hand; CAT is not used"]},
+{id:"other-vox",name:"Other radio, VOX",baud:0,cat:false,key:"Vox",usb:false,connect:"Digirig audio to the radio's data or mic and speaker jacks; the radio keys itself on the transmit audio.",serial:"not used",mode:"the radio's data / USB mode",settings:["VOX on (data VOX if the radio has one), short VOX delay", "Mute computer sounds on this audio device: VOX would send them"]},
+];
+const BANDS={
+dispatch:[["40m",7084000,"calling; signal 7.0850-7.0855 MHz"],["20m",14084000,"calling; signal 14.0850-14.0855 MHz"],],
+js8:[["160m",1842000,""],["80m",3578000,""],["40m",7078000,""],["30m",10130000,""],["20m",14078000,""],["17m",18104000,""],["15m",21078000,""],["12m",24922000,""],["10m",28078000,""],["6m",50318000,""],],
+ft8:[["160m",1840000,""],["80m",3573000,""],["60m",5357000,"US: channel use rules apply"],["40m",7074000,""],["30m",10136000,""],["20m",14074000,""],["17m",18100000,""],["15m",21074000,""],["12m",24915000,""],["10m",28074000,""],["6m",50313000,""],],
+ft4:[["80m",3575000,""],["40m",7047500,""],["30m",10140000,""],["20m",14080000,""],["17m",18104000,""],["15m",21140000,""],["12m",24919000,""],["10m",28180000,""],["6m",50318000,""],],
+rtty:[["80m",3590000,"activity centre; tune to the signal"],["40m",7080000,"activity centre; tune to the signal"],["20m",14080000,"activity centre; tune to the signal"],["17m",18100000,"activity centre; tune to the signal"],["15m",21080000,"activity centre; tune to the signal"],["12m",24920000,"activity centre; tune to the signal"],["10m",28080000,"activity centre; tune to the signal"],],
+cw:[["160m",1810000,"QRP calling; tune to the signal"],["80m",3560000,"QRP calling; tune to the signal"],["40m",7030000,"QRP calling; tune to the signal"],["30m",10106000,"QRP calling; tune to the signal"],["20m",14060000,"QRP calling; tune to the signal"],["17m",18086000,"QRP calling; tune to the signal"],["15m",21060000,"QRP calling; tune to the signal"],["12m",24906000,"QRP calling; tune to the signal"],["10m",28060000,"QRP calling; tune to the signal"],["6m",50090000,"calling; tune to the signal"],],
+swl:[["MW",1000000,"AM broadcast 530-1700 kHz"],["120m",2400000,"tropical band 2300-2495 kHz"],["90m",3300000,"tropical band 3200-3400 kHz"],["75m",3950000,"3900-4000 kHz"],["60m",4900000,"tropical band 4750-5060 kHz"],["WWV 5",5000000,"WWV / WWVH time signals"],["49m",6050000,"5900-6200 kHz"],["41m",7350000,"7200-7450 kHz"],["31m",9650000,"9400-9900 kHz"],["WWV 10",10000000,"WWV / WWVH time signals"],["25m",11850000,"11600-12100 kHz"],["22m",13700000,"13570-13870 kHz"],["WWV 15",15000000,"WWV / WWVH time signals"],["19m",15450000,"15100-15800 kHz"],["16m",17700000,"17480-17900 kHz"],["13m",21650000,"21450-21850 kHz"],["11m",25850000,"25670-26100 kHz"],],
+};
+const REPORTS=[
+{tag:"CHECKIN",title:"Check-in",fields:[["S", "Status"], ["L", "Location"], ["N", "Note"]]},
+{tag:"SPOT",title:"SPOT report",fields:[["S", "Size"], ["A", "Activity"], ["L", "Location"], ["T", "Time"]]},
+{tag:"SALUTE",title:"SALUTE report",fields:[["S", "Size"], ["A", "Activity"], ["L", "Location"], ["U", "Unit"], ["T", "Time"], ["E", "Equipment"]]},
+{tag:"SITREP",title:"Situation report",fields:[["S", "Status"], ["L", "Location"], ["R", "Needs"], ["N", "Notes"]]},
+{tag:"POSREP",title:"Position report",fields:[["L", "Location"], ["S", "Status"], ["T", "Time"]]},
+{tag:"JAM",title:"Interference / jamming",fields:[["F", "Frequency"], ["Y", "Type"], ["S", "Strength"], ["E", "Effect"], ["L", "Location"], ["T", "Time"], ["N", "Note"]]},
+{tag:"WX",title:"Weather",fields:[["L", "Location"], ["T", "Observed"], ["C", "Conditions"], ["TEMP", "Temperature"], ["W", "Wind"], ["P", "Pressure"], ["R", "Precipitation"], ["V", "Visibility"]]},
+{tag:"SWX",title:"Solar data",fields:[["F", "Solar flux (SFI)"], ["K", "K index"], ["T", "Observed"]]},
+];
+const $=(s,e=document)=>e.querySelector(s),$$=(s,e=document)=>[...e.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k){try{return localStorage.getItem('dispatch-manual-'+k)}catch{return null}},set(k,v){try{localStorage.setItem('dispatch-manual-'+k,v)}catch{}}};
+const copy=async(t,b)=>{let ok=true;try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();ok=document.execCommand('copy');a.remove()}const w=b.textContent;b.textContent=ok?'Copied':'Copy failed';setTimeout(()=>b.textContent=w,1300)};
+
+// contents
+const secs=$$('main>section');
+$('#toc').innerHTML=secs.map(s=>`<a href="#${s.id}">${esc(s.dataset.t)}</a>`).join('');
+const links=$$('#toc a');
+const spy=()=>{let c=secs[0];for(const s of secs)if(s.getBoundingClientRect().top<130)c=s;if(innerHeight+scrollY>=document.documentElement.scrollHeight-4)c=secs.at(-1);links.forEach(a=>{const on=a.hash==='#'+c.id;a.classList.toggle('on',on);on?a.setAttribute('aria-current','true'):a.removeAttribute('aria-current')})};
+addEventListener('scroll',spy,{passive:true});spy();
+const menu=o=>{$('#toc').classList.toggle('open',o);$('#menu').setAttribute('aria-expanded',o)};
+$('#menu').onclick=()=>menu(!$('#toc').classList.contains('open'));$('#toc').onclick=e=>e.target.closest('a')&&menu(false);
+
+// picture tours: [x,y,w,h], name, text
+const tour=(box,shots,side)=>{let s=0,k=0;
+ box.innerHTML=(shots.length>1?`<div class="tabs" role="tablist">${shots.map((t,i)=>`<button role="tab" data-s="${i}">${esc(t.name)}</button>`).join('')}</div>`:'')+(side?'<div class="side"><div class="tour"><div class="pic"></div></div><div class="where"><div class="say" aria-live="polite"></div><div class="dots"></div></div></div>':'<div class="tour"><div class="pic"></div><div class="say" aria-live="polite"></div><div class="dots"></div></div>');
+ const show=()=>{const t=shots[s],h=t.spots[k];$$('.spot,.dots button',box).forEach(b=>b.setAttribute('aria-pressed',+b.dataset.k===k));$('.say',box).innerHTML=`<button data-d="-1" aria-label="Previous">‹</button><div><b>${esc(h[1])}</b><p>${h[2]}</p></div><button data-d="1" aria-label="Next">›</button>`};
+ const draw=()=>{const t=shots[s];$('.pic',box).innerHTML=`<img src="img/${t.img}.webp" width="${t.w*2}" height="${t.h*2}" alt="${esc(t.alt)}">`+t.spots.map((h,i)=>{const[x,y,w,hh]=h[0];return`<button class="spot" data-k="${i}" aria-label="${esc(h[1])}" style="left:${(x-3)/t.w*100}%;top:${Math.max(0,(y-3)/t.h*100)}%;width:${(w+6)/t.w*100}%;height:${(hh+6)/t.h*100}%"></button>`}).join('');$('.dots',box).innerHTML=t.spots.map((h,i)=>`<button data-k="${i}">${esc(h[1])}</button>`).join('');$$('[data-s]',box).forEach(b=>b.setAttribute('aria-selected',+b.dataset.s===s));show()};
+ box.onclick=e=>{const b=e.target.closest('button');if(!b)return;const n=shots[s].spots.length;if(b.dataset.s){s=+b.dataset.s;k=0;draw()}else if(b.dataset.d){k=(k+ +b.dataset.d+n)%n;const f=b.dataset.d;show();$(`.say [data-d="${f}"]`,box).focus()}else if(b.dataset.k){k=+b.dataset.k;show()}};
+ draw()};
+const TOP=[
+ [[8,2,50,18],'Start and Stop','Start opens the radio and begins receiving. Stop lets go of it, so another program can use it.'],
+ [[80,2,92,18],'Mode','What you want to work: FT8, FT4, JS8, RTTY, CW, Dispatch or SWL. <a href="#modes">Which one?</a>'],
+ [[194,2,64,18],'Band','Goes to the mode’s usual frequency on that band.'],
+ [[266,2,117,18],'Dial frequency','Where the radio should be. Click it to type another, or to read the radio’s.'],
+ [[391,2,61,18],'CAT tune','Sets the radio to the frequency and mode shown. It needs CAT to be set up.'],
+ [[474,2,44,18],'Record','Saves what you hear as a WAV file.'],
+ [[526,2,56,18],'Radio panel','Your callsign, radio, sound, automatic operation and TAK. <a href="#radio">Set it up</a>'],
+ [[589,2,81,18],'Messages','Messages kept for you or held for others. It shows how many are new.'],
+ [[678,2,33,18],'Map','Opens the <a href="#map">map</a> beside the list.'],
+ [[836,4,86,15],'Receive level','Aim for about −30 dBFS of band noise. Green is good, red is too loud, and grey means no audio.'],
+ [[930,2,60,18],'Slot and clock','How far the time slot has gone, whether it is even or odd, and the time in UTC.']];
+tour($('#tour'),[
+ {name:'FT8',img:'ft8',w:1100,h:720,alt:'The Dispatch window in FT8',spots:[
+  [[8,31,1084,263],'Waterfall','Signals as they arrive, newest at the top. Click a clear place to choose your transmit frequency, marked in coral.'],
+  [[8,323,274,58],'For you','Messages to your callsign or groups in the last hour. They stay here while the list moves on.'],
+  [[8,385,360,275],'Decode list','Everything heard. Click a line to prepare a reply. Double-click to send it too. <a href="#window">What the colours mean</a>'],
+  ...TOP,
+  [[31,672,461,19],'TX box','What will be sent. Type here, or click a line above to fill it in.'],
+  [[500,672,26,18],'CQ','Prepares a general call with your callsign and grid.'],
+  [[534,672,70,18],'Saved messages','Texts you use often. Edit them in the Radio panel.'],
+  [[612,672,37,18],'Send','Sends the TX box in the next slot that is yours. <kbd>Enter</kbd> does the same.'],
+  [[657,672,50,18],'Halt TX','Stops after the frame being sent. In RTTY and CW, that is the whole text.'],
+  [[8,694,252,18],'Even, Odd and Repeat','Which period you send in. Replying sets it for you. Repeat sends in each of your periods until you halt, which is useful for CQ.'],
+  [[281,696,116,15],'TX offset','Your audio frequency. Clicking the waterfall sets it too.'],
+  [[538,696,120,15],'Status','What Dispatch is doing now, and why if it can’t do what you asked.']]},
+ {name:'JS8',img:'js8',w:1100,h:720,alt:'The Dispatch window in JS8',spots:[
+  [[8,457,640,15],'A whole message','JS8 arrives a few words at a time. Lines with » are complete messages.'],
+  [[8,323,580,94],'For you','Yellow means it was sent to you or to one of your groups. Here that is @EMCOMM.'],
+  [[534,672,25,18],'HB','Prepares a heartbeat, which shows others you are on the air.'],
+  [[567,672,60,18],'To','Chooses who it is for: the station you clicked, your groups, or a built-in group.'],
+  [[635,672,60,18],'Cmd','Adds a command, such as SNR? to ask how well they hear you. <a href="#js8">All commands</a>'],
+  [[781,672,70,18],'Report','Starts a check-in, SITREP or other report with your grid and the time. <a href="#reports">Build one</a>']]},
+ {name:'Dispatch',img:'dispatch',w:1100,h:720,alt:'A message received in Dispatch mode',spots:[
+  [[12,344,600,15],'The call','N3GHI wants to send this station one message part.'],
+  [[8,496,560,15],'The automatic answer','This station accepts, and says how well it hears the caller. It does this only while “Answer calls” is ticked.'],
+  [[8,532,950,15],'The message','The whole text, put together from its parts. It is kept in Messages too.'],
+  [[8,570,600,15],'The confirmation','Tells N3GHI that everything arrived.'],
+  [[8,442,760,15],'A bulletin','A message to everyone, sent twice. Nobody confirms it.'],
+  [[8,694,89,18],'Answer calls','Lets this station answer by itself. Both stations need the right time and frequency.'],
+  [[105,694,101,18],'Channel check','Waits for two clear slots before calling.'],
+  [[368,42,181,252],'Signal','Always 1000 to 1500 Hz above the dial, so there is no offset to choose.']]},
+ {name:'Map',img:'js8_map',w:1100,h:720,alt:'The map beside the JS8 list',spots:[
+  [[704,25,83,18],'What to show','Tick what you want on the map.'],
+  [[629,46,112,18],'OpenStreetMap','Adds roads and towns. It uses the internet.'],
+  [[748,46,66,18],'Fit and Home','Show every mark, or go to your own grid.'],
+  [[830,46,45,18],'Layers','Your own KMZ and KML files, and GhostMaps.'],
+  [[883,46,45,18],'TFRs','US flight restrictions, from the FAA.'],
+  [[936,46,69,18],'Night light','Darkness, moonlight and shadows for a place.'],
+  [[629,68,403,18],'Search','Finds a callsign, word, city, grid or position.'],
+  [[786,420,60,22],'A report','Yellow: a SITREP with status amber. Click it to read it. <a href="#map">All the colours</a>'],
+  [[890,376,22,22],'You','The coral ring is your own grid.']]}]);
+tour($('#paneltour'),[{img:'panel',w:350,h:1070,alt:'The Radio panel',spots:[
+ [[16,49,162,40],'Callsign and grid','Type a 6-character grid, such as FM18LV, if you can. The map and reports are much more exact with it.'],
+ [[16,143,212,18],'Radio model','Sets the keying, CAT protocol and rate for you.'],
+ [[16,164,183,18],'Setting up the …','The cables, and the settings to make on the radio. They are also <a href="#rig">above on this page</a>.'],
+ [[16,304,58,18],'Test CAT','Reads the radio’s frequency. If that works, Dispatch can control the radio.'],
+ [[83,304,150,18],'Follow mode and band','Tunes the radio whenever you change mode or band, and at Start. A good Test CAT turns it on.'],
+ [[16,325,129,18],'Keying','How the radio is switched to transmit: Digirig Mobile, Digirig Lite, CAT or VOX. Detect works it out.'],
+ [[16,347,300,15],'Serial port','For CAT and Digirig Mobile keying. Press ↻ after you plug something in.'],
+ [[16,368,300,15],'Audio in and out','The radio’s sound device. Automatic picks the first USB one. Choose it yourself if you have several.'],
+ [[16,431,260,15],'TX level','How loud Dispatch sends to the radio. Set it so there is no ALC.'],
+ [[16,452,240,15],'Waterfall range','A smaller number makes weak signals brighter.'],
+ [[16,480,83,15],'SWL audio out','Plays what the radio hears on your speakers. You can have it in every mode. It is muted while you transmit.'],
+ [[16,570,84,15],'My JS8 groups','Messages to these groups are marked as yours.'],
+ [[16,610,225,15],'Saved messages','One on each line. {DX} becomes the station you clicked last.'],
+ [[16,720,166,20],'Automatic operation','All off at first. Read <a href="#auto">what each one does</a> before you turn it on.'],
+ [[16,957,71,20],'TAK map','Shares the map with ATAK. <a href="#tak">How to connect</a>']]}],true);
+
+// tabs
+$$('[data-tabs]').forEach(t=>{const p=$$(`[data-pane=${t.dataset.tabs}]`),b=$$('button',t);const go=i=>{b.forEach((x,j)=>x.setAttribute('aria-selected',i===j));p.forEach((x,j)=>x.hidden=i!==j)};b.forEach((x,i)=>x.onclick=()=>go(i));const u=navigator.userAgent;go(/Windows/.test(u)?1:/Linux/.test(u)&&!/Android/.test(u)?2:0)});
+$$('.cmd').forEach(c=>{const b=document.createElement('button');b.textContent='Copy';b.onclick=()=>copy($('pre',c).textContent,b);c.append(b)});
+
+// checklist
+const CHECKS=['Set your computer to automatic time.','Connect the radio, and put it in its data mode: USB-D, DATA-U or DIG. Many radios ignore the data jack in plain USB. <a href="#radio">Find your radio</a>','Start Dispatch and type your callsign and grid in the Radio panel.','Choose your radio under Radio.','If your radio has CAT, press <b>Test CAT</b>. It should show the radio’s frequency.','Choose FT8 and a band that is open: 20 m by day, 40 m in the evening.','Press <b>▶ Start</b>, and set the receive level to about −30 dBFS.','Wait a minute. Green CQ lines mean that receiving works.','Before you transmit, set the TX level for full power with no ALC.','Double-click a CQ and make your first contact.'];
+const got=new Set((store.get('checks')||'').split(',').filter(Boolean));
+$('#checks').innerHTML=CHECKS.map((c,i)=>`<li><label><input type="checkbox" id="c${i}"${got.has(''+i)?' checked':''}><span>${c}</span></label></li>`).join('');
+const prog=()=>{const n=$$('#checks :checked');$('#done i').style.width=n.length/CHECKS.length*100+'%';store.set('checks',n.map(x=>x.id.slice(1)).join(','))};
+$('#checks').onchange=prog;prog();
+
+// clock
+const tick=()=>{const d=new Date(),t=d/1000,a=t%15,b=t%30;$('#utc').textContent=d.toISOString().slice(11,19)+' UTC';$('#s15').textContent=b<15?'even':'odd';$('#b15').style.width=a/15*100+'%';$('#b30').style.width=b/30*100+'%'};tick();setInterval(tick,200);
+
+// radio setup
+const KEY={Line:'The Digirig cable’s PTT line. On a Digirig Mobile that is RTS, on a Digirig Lite GPIO.',Cat:'A CAT command',Vox:'The radio’s VOX'};
+$('#rig').innerHTML=RADIOS.map(r=>`<option value="${r.id}">${esc(r.name)}</option>`).join('');
+const rig=()=>{const r=RADIOS.find(r=>r.id===$('#rig').value)||RADIOS[0];store.set('rig',r.id);$('#setup').innerHTML=`<dl><dt>Connect</dt><dd>${esc(r.connect).replace(/-&gt;/g,'→')}</dd><dt>Keying</dt><dd>${KEY[r.key]}</dd><dt>CAT rate</dt><dd>${r.cat?r.baud+' baud':'No CAT: set the frequency by hand'}</dd>${r.serial.startsWith('not used')?'':`<dt>Digirig serial</dt><dd>${esc(r.serial)}</dd>`}<dt>Radio mode</dt><dd>${esc(r.mode)}</dd><dt>On the radio</dt><dd><ul style="margin:0;padding-left:18px">${r.settings.map(s=>`<li>${esc(s)}</li>`).join('')}</ul></dd></dl>`};
+const last=store.get('rig');if(RADIOS.some(r=>r.id===last))$('#rig').value=last;$('#rig').onchange=rig;rig();
+
+// frequencies
+const NAMES={dispatch:'Dispatch',js8:'JS8',ft8:'FT8',ft4:'FT4',rtty:'RTTY',cw:'CW',swl:'SWL'};
+$('#fm').innerHTML=Object.keys(BANDS).map(m=>`<button data-m="${m}">${NAMES[m]}</button>`).join('');
+const freq=m=>{$$('#fm button').forEach(b=>b.setAttribute('aria-selected',b.dataset.m===m));const n=BANDS[m].some(b=>b[2]);$('#ft').innerHTML=`<thead><tr><th>Band</th><th>Dial, MHz</th>${n?'<th>Note</th>':''}</tr></thead><tbody>`+BANDS[m].map(b=>`<tr><td>${esc(b[0])}</td><td class="mono">${(b[1]/1e6).toFixed(4)}</td>${n?`<td>${esc(b[2])}</td>`:''}</tr>`).join('')+'</tbody>'};
+$('#fm').onclick=e=>e.target.dataset.m&&freq(e.target.dataset.m);freq('dispatch');
+
+// FT8 replies, by the same rules as Dispatch (op.rs, ft8_reply)
+const ME='W3XYZ',GRID='FM18',fmt=n=>(n<0?'-':'+')+String(Math.abs(n)).padStart(2,'0');
+const Q=[['CQ K1ABC FN42',1,742],['CQ POTA N5DEF EM12',-4,1310],['K7QRS W9ABC EN52',-6,1688],['W3XYZ XE1ABC EK09',-7,1200],['W3XYZ XE1ABC -12',-5,1200],['W3XYZ XE1ABC R-12',-5,1200],['W3XYZ XE1ABC RR73',-6,1200],['W3XYZ XE1ABC 73',-6,1200]];
+const answer=(t,db)=>{const w=t.split(' ');if(w[0]==='CQ'){const dx=w.slice(1).find(x=>/\d/.test(x)&&x.length>3);return[`${dx} ${ME} ${GRID}`,'You answer the CQ with your grid.']}
+ const dx=w[1],l=w[2]||'';if(w[0]!==ME)return[`${dx} ${ME} ${GRID}`,'They are working someone else. You would call the station that sent this line. It is polite to wait until they finish.'];
+ if(l==='RR73'||l==='RRR')return[`${dx} ${ME} 73`,'They have everything. 73 says goodbye.'];if(/^[A-R]{2}\d\d$/.test(l))return[`${dx} ${ME} ${fmt(db)}`,'They called you. You send how well you hear them.'];if(/^R[+-]/.test(l))return[`${dx} ${ME} RR73`,'They have your report. RR73 confirms theirs.'];if(/^[+-]/.test(l))return[`${dx} ${ME} R${fmt(db)}`,'You confirm their report and send yours.'];return['','The contact is complete. There is nothing more to send.']};
+$('#qso').innerHTML=Q.map(([t,db,f],i)=>`<button data-i="${i}" class="${t.startsWith('CQ')?'cq':t.startsWith(ME)?'me':''}">${String(fmt(db)).padStart(4)}  ${String(f).padStart(4)} ~ ${esc(t)}</button>`).join('');
+const pickq=i=>{const[t,w]=answer(Q[i][0],Q[i][1]);$$('#qso button').forEach((b,j)=>b.setAttribute('aria-pressed',i===j));$('#qtx').textContent='TX  '+(t||'(nothing)');$('#qwhy').textContent=w};
+$('#qso').onclick=e=>{const b=e.target.closest('button');if(b)pickq(+b.dataset.i)};pickq(3);
+
+// Dispatch link
+const ALE=[['Listen','Two slots','You wait. Dispatch listens for two clear slots, one minute, so that it doesn’t break into another link.'],['Call and answer','CALL, RESP','In the first half you call N3GHI and say how many parts are coming. In the second half N3GHI accepts, and says how well it hears you. No answer? Dispatch calls again, five times in all.'],['Message','DATA','You send the message, one part in each slot. This is the long, wide signal.'],['Check and finish','POLL, ACK, TERM','You ask what arrived, and N3GHI answers. Missing parts are sent again, and N3GHI adds the weak copies together. When it has every part, you end the link in the next slot.']];
+$('#ale').innerHTML=ALE.map((a,i)=>`<button data-i="${i}">${a[0]}<small>${a[1]}</small></button>`).join('');
+const ale=i=>{$$('#ale button').forEach((b,j)=>b.setAttribute('aria-pressed',i===j));$('#aleout').textContent=ALE[i][2]};$('#ale').onclick=e=>{const b=e.target.closest('button');if(b)ale(+b.dataset.i)};ale(0);
+
+// report builder
+const PRE={CHECKIN:{S:['GOOD','NEED','EMERG'],L:'FM18LV',N:'ALL WELL'},SITREP:{S:['GREEN','AMBER','RED'],L:'FM18LV',R:'',N:'SHELTER OPEN, 40 BEDS'},SPOT:{S:'3',A:'TREES DOWN',L:'FM18LV',T:''},SALUTE:{S:'4',A:'LINE AT FUEL STATION',L:'FM18LV',U:'CIVILIANS',T:'',E:'CARS'},POSREP:{L:'FM18LV',S:'MOVING',T:''},JAM:{F:'7.078',Y:'NOISE',S:'S9',E:'NO COPY',L:'FM18LV',T:'',N:''},WX:{L:'FM18LV',T:'',C:'RAIN',TEMP:'6',W:'NW 10',P:'',R:'',V:''}};
+const zulu=()=>{const d=new Date().toISOString();return d.slice(8,10)+d.slice(11,13)+d.slice(14,16)+'Z'};
+const KINDS=REPORTS.filter(r=>PRE[r.tag]);
+$('#rkind').innerHTML=KINDS.map(r=>`<option value="${r.tag}">${esc(r.title)}</option>`).join('');
+const rform=()=>{const r=KINDS.find(r=>r.tag===$('#rkind').value),p=PRE[r.tag];$('#rform').innerHTML=r.fields.map(([k,l])=>Array.isArray(p[k])?`<label>${esc(l)}<select data-k="${k}">${p[k].map(o=>`<option>${o}</option>`).join('')}</select></label>`:`<label>${esc(l)}<input data-k="${k}" value="${esc(k==='T'?zulu():p[k]||'')}"></label>`).join('');rout()};
+const rline=()=>[$('#rto').value.trim(),'#'+$('#rkind').value,...$$('#rform [data-k]').filter(e=>e.value.trim()).map(e=>e.dataset.k+':'+e.value.trim())].filter(Boolean).join(' ').toUpperCase();
+const rout=()=>{$('#rout').textContent=rline();const t=$('#rkind').value,s=($('#rform [data-k=S]')||{}).value||'';const c=t==='SPOT'||t==='SALUTE'?['magenta','#f0f']:t==='JAM'?['yellow','#ff0']:{GOOD:['green','#0f0'],GREEN:['green','#0f0'],NEED:['yellow','#ff0'],AMBER:['yellow','#ff0'],EMERG:['red','#f00'],RED:['red','#f00']}[t==='CHECKIN'||t==='SITREP'?s:'']||['cyan','#0ff'];$('#rcol').innerHTML=`<i style="display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid #0008;vertical-align:-2px;background:${c[1]}"></i> ${c[0]} on the map`};
+$('#rkind').onchange=rform;$('#rform').oninput=rout;$('#rto').oninput=rout;$('#rcopy').onclick=e=>copy(rline(),e.target);rform();
+
+// light and dark
+$('#cmp input').oninput=e=>$('#cmp').style.setProperty('--x',e.target.value+'%');
+
+// commands
+const T='dispatch-tui',D='dispatch-station';
+const CMDS=[
+ [T,'/ft8 /ft4 /js8 /rtty /cw /dispatch /swl','Choose the mode'],[T,'/band 40m','Choose the band; /band alone lists them'],[T,'/start  /stop','Start or stop the radio'],[T,'/halt','Stop after this frame, or after the whole text in RTTY and CW (Ctrl-X)'],[T,'/quit','Close (Ctrl-C)'],
+ [T,'/freq 7.0785','Set the dial; /freq preset goes back, and /freq read takes the radio’s'],[T,'/tune','Set the radio by CAT'],[T,'/cattest','Read the radio’s frequency'],[T,'/radio ft891','Choose your radio; /radio alone lists them'],[T,'/rig digirig-mobile','Keying: auto, digirig-mobile, digirig-lite, cat or vox'],[T,'/in NAME  /out NAME','Choose the sound devices'],[T,'/level -10','Transmit level, dBFS'],
+ [T,'/call W3XYZ  /grid FM18LV','Your callsign and grid'],[T,'/groups @A,@B','Your JS8 groups'],[T,'/info TEXT','The text sent when someone asks INFO?'],
+ [T,'/cq  /hb','Prepare a CQ, or a JS8 heartbeat'],[T,'/r 3  /rs 3','Answer line 3, or answer and send'],[T,'/tx 1500','Transmit frequency in Hz (the centre in RTTY)'],[T,'/even  /odd','FT8 period'],[T,'/repeat on','Repeat until halted'],[T,'/report 1','Start a report; /report alone lists them'],
+ [T,'/wpm 20','CW speed'],[T,'/rev on','Reverse RTTY'],[T,'/up  /down 5','SWL: step the dial, in kHz'],[T,'/demod am','SWL: am, usb or lsb'],[T,'/listen DEVICE','Play the received audio; off stops it'],[T,'/vol 10','Its volume, dB'],[T,'/listenall on','Play it in every mode'],[T,'/rec','Start or stop recording'],
+ [T,'/inbox  /read 2  /del 2','List, read or delete messages'],[T,'/clear','Clear the screen'],
+ [T,'/auto on','Answer JS8 queries'],[T,'/hbnet on','Acknowledge heartbeats; needs /auto on too'],[T,'/answer on','Answer Dispatch calls'],[T,'/forward on','Forward held messages; be at the controls'],[T,'/seq on','FT8 auto-sequence; be at the controls'],[T,'/beacon 15','Beacon every 15 minutes, 0 is off; be at the controls'],
+ [T,'/tak on','Send reports to TAK; also off, test and remove'],[T,'/tak 192.168.1.20:4242','Send to one device; /tak all sends to everyone'],[T,'/tak stations on','Send stations heard too'],[T,'/tak receive on','Take markers from TAK'],[T,'/tak list','Show them, nearest first'],
+ [D,'devices','List sound devices and serial ports'],[D,'levels','Show the receive level each second'],[D,'tone','Transmit a steady tone to set the level'],[D,'radios ft891','How to set up a radio; without a name, list them'],[D,'bands','List the frequencies'],[D,'cat-test','Try every CAT rate and show the replies'],[D,'tune ft8 40m','Set the radio by CAT'],[D,'record DIR','Record 15 s slots as WAV files'],[D,'monitor ft8','Decode live, receive only: ft8, js8 or rtty'],[D,'modes decode ft8 FILE.wav','Decode recordings: ft8, js8, rtty or dispatch'],[D,'modes encode ft8 --text "CQ W3XYZ FM18" OUT.wav','Write a transmission to a WAV file'],[D,'listen --me W3XYZ','Show every Dispatch frame heard; add --answer to answer calls'],[D,'send --me W3XYZ --to N3GHI --text "HELLO"','Send a Dispatch message'],[D,'bulletin --me W3XYZ --text "HELLO ALL"','Send a Dispatch message to everyone'],[D,'sim --snr -14','Try a Dispatch link between two simulated stations; nothing is transmitted']];
+const cmds=()=>{const q=$('#cf').value.toLowerCase();let p='';const r=CMDS.filter(c=>c.join(' ').toLowerCase().includes(q)).map(c=>{const h=c[0]!==p?`<tr><th colspan="2">${c[0]===T?'In dispatch-tui':'dispatch-station, followed by'}</th></tr>`:'';p=c[0];return h+`<tr><td class="mono">${esc(c[1])}</td><td>${esc(c[2])}</td></tr>`}).join('');$('#ct tbody').innerHTML=r||'<tr><td colspan="2">No command matches.</td></tr>'};$('#cf').oninput=cmds;cmds();
+
+// problems
+const FAQ=[
+ ['RX is grey, or the waterfall stays black','Press Start. Then check that Audio in is the radio’s sound device. On a Mac, check System Settings → Privacy & Security → Microphone: without permission, a Mac app hears only silence. Turn the radio’s volume up if you use its speaker or headphone jack.'],
+ ['I see signals but nothing decodes','First check the clock: <a href="#first">compare it here</a>. Then check that the radio is on the frequency shown, in USB or its data mode, and that the mode is right. If RX is red, turn the input down.'],
+ ['DT is large for every station','Your clock is off by about that much. Turn on automatic time. On Windows, press Sync now in the date and time settings.'],
+ ['Test CAT fails','Check that the CAT rate is the same on the radio and in Dispatch. Try another Serial port, and press ↻ after plugging in. Close other programs that use the radio. In a terminal, <code>dispatch-station cat-test</code> tries every rate. You can still operate without CAT if keying is by Digirig or VOX.'],
+ ['The radio doesn’t transmit','Check the keying setting in the Radio panel against <a href="#radio">your radio</a>. The status line at the bottom says if something is missing. A Digirig Lite can’t key on Windows yet: use VOX.'],
+ ['The radio transmits with no power','It is probably in plain USB. Choose its data mode (USB-D, DATA-U or DIG), and the data input shown for <a href="#radio">your radio</a>. Then raise its data input level, but not so far that ALC shows.'],
+ ['“Press Start first”, or “Set your callsign first”','Dispatch sends only while it runs and knows your callsign.'],
+ ['“… is outside 1.8-54 MHz”','The transmitting modes stay inside that range. Choose SWL to listen elsewhere.'],
+ ['Nobody answers my Dispatch message','The other station needs Dispatch running on the same dial frequency with Answer calls ticked. Both clocks must be right within half a second, and both dials within about 6 Hz. Channel check may also be waiting for a clear minute.'],
+ ['Nobody answers my SNR?','Many stations have automatic replies off, or can’t hear you. PSKReporter (pskreporter.info) shows who does.'],
+ ['A station I heard isn’t on the map','It may not have given a grid. Licence addresses shows a guess for US stations. Also check that Stations is ticked.'],
+ ['OpenStreetMap stays empty','It needs the internet. A message at the top left of the map says what went wrong. The built-in map shows wherever tiles are missing.'],
+ ['TAK doesn’t show the test marker','Put both devices on the same Wi-Fi, not a guest network. Allow Dispatch to use the local network when macOS asks. Then try the device’s address in Send to. <a href="#tak">Steps</a>'],
+ ['The map became slow','Switch off or delete large layers under Layers. One over 25 MB can use up to 1 GB of memory.'],
+ ['macOS or Windows blocks the app','Apple and Microsoft don’t know the app, so they warn about it. <a href="#install">How to open it</a>'],
+ ['The window doesn’t open','Look in <code>crash.log</code> (<a href="#help">where it is</a>). On Windows, <a href="#install">try another graphics system</a>.']];
+const faq=()=>{const q=$('#hf').value.toLowerCase();$('#faq').innerHTML=FAQ.filter(f=>f.join(' ').toLowerCase().includes(q)).map(f=>`<details${q?' open':''}><summary>${esc(f[0])}</summary><div>${f[1]}</div></details>`).join('')||'<p style="margin-top:14px">Nothing matches. Try another word.</p>'};$('#hf').oninput=faq;faq();
+addEventListener('beforeprint',()=>$$('details').forEach(d=>d.open=true));
+
+// larger pictures
+$$('figure img').forEach(i=>{i.tabIndex=0;i.setAttribute('role','button');const o=()=>{$('#zoom img').src=i.src;$('#zoom img').alt=i.alt;$('#zoom').showModal()};i.onclick=o;i.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();o()}}});
+$('#zoom').onclick=()=>$('#zoom').close();
+
+// search
+const IDX=[];for(const s of secs){let cur={id:s.id,t:$('h1,h2',s).textContent,in:'',x:''};IDX.push(cur);let n=0;const walk=e=>{for(const c of e.children){if(/^H3$/.test(c.tagName)){c.id=c.id||s.id+'-'+ ++n;cur={id:c.id,t:c.textContent,in:$('h1,h2',s).textContent,x:''};IDX.push(cur)}else if(c.querySelector('h3'))walk(c);else if(!/^(SCRIPT|SELECT|H1|H2)$/.test(c.tagName)&&!c.matches('.tui,#ct,#faq,#rform'))cur.x+=' '+c.textContent}};walk(s)}
+for(const r of RADIOS)IDX.push({id:'radio',t:r.name,in:'Connect your radio',x:r.connect+' '+r.settings.join(' '),go(){$('#rig').value=r.id;rig()}});
+for(const c of CMDS)IDX.push({id:'terminal',t:c[1],in:c[0],x:c[2],go(){$('#cf').value=c[1];cmds()}});
+for(const f of FAQ)IDX.push({id:'help',t:f[0],in:'Fix a problem',x:f[1].replace(/<[^>]*>/g,''),go(){$('#hf').value='';faq();$$('#faq details').forEach(d=>{d.open=$('summary',d).textContent===f[0]})}});
+let found=[],at=0;const hl=(s,w)=>esc(s).replace(new RegExp('('+w.map(x=>esc(x).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','gi'),'<mark>$1</mark>');
+const find=()=>{const w=$('#q').value.toLowerCase().split(/\s+/).filter(Boolean),b=$('#hits');if(!w.length){b.style.display='none';return}
+ found=IDX.map(i=>{const t=i.t.toLowerCase(),x=(i.in+' '+i.x).toLowerCase();if(!w.every(k=>t.includes(k)||x.includes(k)))return null;return{i,n:w.reduce((s,k)=>s+(t.includes(k)?10:0)+(new RegExp('(^|\\W)'+k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).test(t)?5:0),0)}}).filter(Boolean).sort((a,b)=>b.n-a.n).slice(0,12);at=0;
+ b.innerHTML=found.map(({i},n)=>{const p=Math.max(0,i.x.toLowerCase().indexOf(w[0])-40),x=i.x.slice(p,p+120).trim();return`<a href="#${i.id}" data-n="${n}" class="${n?'':'on'}">${hl(i.t,w)}<small>${i.in?esc(i.in)+'. ':''}${hl(x,w)}</small></a>`}).join('')||'<p>Nothing found. Try one shorter word.</p>';b.style.display='block'};
+const open=n=>{const f=found[n];if(!f)return;$('#hits').style.display='none';$('#q').blur();f.i.go&&f.i.go();const el=document.getElementById(f.i.id);const near=f.i.go?(f.i.id==='terminal'?$('#cf'):f.i.id==='help'?$('#faq details[open]'):$('#rig')):el;history.pushState(null,'','#'+f.i.id);near.scrollIntoView()};
+$('#q').oninput=find;$('#q').onfocus=find;$('#q').onkeydown=e=>{if(e.key==='Enter')open(at);else if(e.key==='Escape'){$('#hits').style.display='none';$('#q').blur()}else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(!found.length)return;at=(at+(e.key==='ArrowDown'?1:-1)+found.length)%found.length;$$('#hits a').forEach((a,i)=>{a.classList.toggle('on',i===at);if(i===at)a.scrollIntoView({block:'nearest'})})}};
+$('#hits').onclick=e=>{const a=e.target.closest('a');if(a){e.preventDefault();open(+a.dataset.n)}};
+document.addEventListener('click',e=>{if(!e.target.closest('.find'))$('#hits').style.display='none'});
+document.addEventListener('keydown',e=>{if(e.key==='/'&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();$('#q').focus()}});
+}
+</script>
+</body>
+</html>
