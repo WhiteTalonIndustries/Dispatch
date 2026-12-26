@@ -7,10 +7,11 @@ use dispatch_app::geo::LatLon;
 use flate2::read::DeflateDecoder;
 use quick_xml::events::{BytesStart, Event};
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 
-/// Largest KML text and icon file read, uncompressed (a small file can unpack to gigabytes).
-const MAX_KML: u64 = 150_000_000;
+/// Largest KML text and icon file read, uncompressed (a small file can unpack to gigabytes). The
+/// KML is read as a stream, so only what is kept of it takes memory.
+const MAX_KML: u64 = 1_000_000_000;
 const MAX_ICON: u64 = 4_000_000;
 /// Longest description kept, characters.
 const MAX_TEXT: usize = 6000;
@@ -78,7 +79,7 @@ struct Style {
 /// Read a .kmz or .kml file.
 pub fn open(data: &[u8]) -> Result<Layer, String> {
     if !data.starts_with(b"PK") {
-        return parse(&String::from_utf8_lossy(data), &mut |_| None);
+        return parse(data, &mut |_| None);
     }
     let files = zip_files(data).ok_or("not a readable KMZ file")?;
     let doc = files
@@ -86,9 +87,18 @@ pub fn open(data: &[u8]) -> Result<Layer, String> {
         .filter(|f| f.name.to_ascii_lowercase().ends_with(".kml"))
         .min_by_key(|f| (f.name.matches('/').count(), !f.name.ends_with("doc.kml")))
         .ok_or("no KML in this file")?;
-    let text = unzip(data, doc, MAX_KML)?;
+    let raw = packed(data, doc).ok_or("damaged KMZ file")?;
+    let text: Box<dyn Read> = match doc.method {
+        0 => Box::new(raw),
+        8 => Box::new(DeflateDecoder::new(raw)),
+        m => return Err(format!("unknown compression {m} in the KMZ file")),
+    };
+    let text = Capped {
+        from: text,
+        left: MAX_KML,
+    };
     let base = doc.name.rfind('/').map_or("", |i| &doc.name[..=i]);
-    parse(&String::from_utf8_lossy(&text), &mut |href| {
+    parse(BufReader::new(text), &mut |href| {
         let want = format!("{base}{href}");
         let f = files.iter().find(|f| f.name == want)?;
         let png = unzip(data, f, MAX_ICON).ok()?;
@@ -145,12 +155,31 @@ fn zip_files(d: &[u8]) -> Option<Vec<Zipped>> {
     Some(v)
 }
 
+/// Gives up on a file that goes on for too long.
+struct Capped<R> {
+    from: R,
+    left: u64,
+}
+
+impl<R: Read> Read for Capped<R> {
+    fn read(&mut self, to: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.from.read(to)?;
+        self.left = self
+            .left
+            .checked_sub(n as u64)
+            .ok_or_else(|| std::io::Error::other("too large when unpacked"))?;
+        Ok(n)
+    }
+}
+
+/// A file as it is in the archive, still packed.
+fn packed<'a>(d: &'a [u8], f: &Zipped) -> Option<&'a [u8]> {
+    let start = f.at.checked_add(30)? + u16_at(d, f.at + 26)? + u16_at(d, f.at + 28)?;
+    d.get(start..start.checked_add(f.packed)?)
+}
+
 fn unzip(d: &[u8], f: &Zipped, max: u64) -> Result<Vec<u8>, String> {
-    let body = || {
-        let start = f.at.checked_add(30)? + u16_at(d, f.at + 26)? + u16_at(d, f.at + 28)?;
-        d.get(start..start.checked_add(f.packed)?)
-    };
-    let body = body().ok_or("damaged KMZ file")?;
+    let body = packed(d, f).ok_or("damaged KMZ file")?;
     let mut out = Vec::new();
     match f.method {
         0 => out = body.to_vec(),
@@ -192,8 +221,23 @@ fn coordinates(s: &str) -> Vec<World> {
         .collect()
 }
 
-fn parse(kml: &str, icon: &mut dyn FnMut(&str) -> Option<Icon>) -> Result<Layer, String> {
-    let mut r = quick_xml::Reader::from_str(kml);
+/// Leave out the points of a long line that are within about 5 m of the one before.
+fn thin(mut p: Vec<World>) -> Vec<World> {
+    const NEAR: f64 = 1.2e-7;
+    let Some(&end) = p.last().filter(|_| p.len() > 50) else {
+        return p;
+    };
+    p.dedup_by(|b, a| (b[0] - a[0]).hypot(b[1] - a[1]) < NEAR);
+    if p.last() != Some(&end) {
+        p.push(end);
+    }
+    p.shrink_to_fit();
+    p
+}
+
+fn parse(kml: impl BufRead, icon: &mut dyn FnMut(&str) -> Option<Icon>) -> Result<Layer, String> {
+    let mut r = quick_xml::Reader::from_reader(kml);
+    let mut raw = Vec::new();
     r.config_mut().check_end_names = false;
     r.config_mut().expand_empty_elements = true;
     let mut layer = Layer::default();
@@ -209,9 +253,11 @@ fn parse(kml: &str, icon: &mut dyn FnMut(&str) -> Option<Icon>) -> Result<Layer,
     let mut found: Vec<(Feature, String, Style)> = Vec::new();
     let mut data_name = String::new();
     loop {
-        let ev = r
-            .read_event()
-            .map_err(|e| format!("not readable as KML (at byte {}): {e}", r.buffer_position()))?;
+        raw.clear();
+        let ev = r.read_event_into(&mut raw).map_err(|e| match e {
+            quick_xml::Error::Io(e) => format!("can't unpack it: {e}"),
+            e => format!("not readable as KML (at byte {}): {e}", r.buffer_position()),
+        })?;
         match ev {
             Event::Eof => break,
             Event::Start(e) => {
@@ -284,7 +330,7 @@ fn parse(kml: &str, icon: &mut dyn FnMut(&str) -> Option<Icon>) -> Result<Layer,
                     }
                     ("coordinates", g) => {
                         if let Some(c) = &mut cur {
-                            let p = coordinates(text);
+                            let p = thin(coordinates(text));
                             match g {
                                 "Point" => c.0.points.extend(p.first()),
                                 _ if p.len() > 1 => c.0.lines.push(Path::new(p)),
@@ -331,10 +377,10 @@ fn parse(kml: &str, icon: &mut dyn FnMut(&str) -> Option<Icon>) -> Result<Layer,
             });
         }
         f.icon_scale = own.scale.or(shared.scale).unwrap_or(1.0);
-        // an area without a visible outline is drawn in its fill colour
-        let seen = |c: &[u8; 4]| c[3] > 0;
-        let line = own.line.or(shared.line).filter(seen);
-        let fill = own.fill.or(shared.fill).filter(seen);
+        // areas aren't filled here: one with little or no outline has it in its fill colour
+        let line = own.line.or(shared.line).filter(|c| c[3] > 0);
+        let fill = own.fill.or(shared.fill).filter(|c| c[3] > 0);
+        let line = line.filter(|c| c[3] >= 80 || fill.is_none());
         f.color = line.or(fill).unwrap_or([255, 200, 80, 255]);
         f.color[3] = f.color[3].max(150);
         f.width = own.width.or(shared.width).unwrap_or(1.5).clamp(1.0, 5.0);
@@ -343,6 +389,7 @@ fn parse(kml: &str, icon: &mut dyn FnMut(&str) -> Option<Icon>) -> Result<Layer,
         if let Some(rest) = f.text.strip_prefix(&format!("{}\n", f.name)) {
             f.text = rest.to_string();
         }
+        f.text.shrink_to_fit();
         f.lower = format!("{}\n{}\n{}", f.name, f.folder, f.text).to_lowercase();
         layer.feats.push(f);
     }
@@ -571,6 +618,35 @@ pub mod tests {
         let f = &zip_files(&z).unwrap()[0];
         assert!(unzip(&z, f, 1000).unwrap_err().contains("too large"));
         assert_eq!(unzip(&z, f, 100_000).unwrap().len(), 100_000);
+    }
+
+    #[test]
+    fn long_files_are_given_up() {
+        let mut c = Capped {
+            from: &[0u8; 100][..],
+            left: 99,
+        };
+        assert!(c.read_to_end(&mut Vec::new()).is_err());
+        c = Capped {
+            from: &[0u8; 100][..],
+            left: 100,
+        };
+        assert_eq!(c.read_to_end(&mut Vec::new()).unwrap(), 100);
+    }
+
+    #[test]
+    fn faint_outlines_take_the_fill_colour() {
+        let colour = |line: &str, fill: &str| {
+            let k = format!(
+                "<kml><Placemark><Style><LineStyle><color>{line}</color></LineStyle><PolyStyle>\
+                 <color>{fill}</color></PolyStyle></Style><Polygon><coordinates>0,0 1,0 1,1</coordinates>\
+                 </Polygon></Placemark></kml>"
+            );
+            open(k.as_bytes()).unwrap().feats[0].color
+        };
+        assert_eq!(colour("26ffffff", "ff00b111"), [0x11, 0xb1, 0, 255]);
+        assert_eq!(colour("ffffffff", "ff00b111"), [255, 255, 255, 255]);
+        assert_eq!(colour("26ffffff", "00000000"), [255, 255, 255, 150]);
     }
 
     #[test]

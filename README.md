@@ -125,7 +125,10 @@ button under "GhostMaps" to list the maps S2 Underground publishes and download 
 - GhostMaps files are S2 Underground's, under CC BY-NC-SA 4.0 (not for commercial use), and are not
   part of Dispatch. They are that group's own assessments: check dates and sources.
 - Points, lines, areas and PNG icons are shown. Linked files and pictures on other servers are not
-  fetched. Files over 150 MB unpacked, and downloads over 25 MB, are refused.
+  fetched. Areas are drawn as outlines, not filled: if the outline is faint, in the fill colour.
+- Dispatch asks before it downloads a map over 25 MB. Such a map can take up to 1 GB of memory and
+  some seconds to appear each time Dispatch starts. Downloads over 150 MB, and files over 1 GB
+  unpacked, are refused.
 
 "Update" fetches newer versions of the GhostMaps you have. Each download is checked against
 GitHub's checksum before it is used.

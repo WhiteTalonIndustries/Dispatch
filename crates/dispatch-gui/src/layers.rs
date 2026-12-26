@@ -14,8 +14,10 @@ use std::sync::mpsc;
 const LIST: &str =
     "https://api.github.com/repos/s2underground/GhostMaps/git/trees/main?recursive=1";
 const FILES: &str = "https://raw.githubusercontent.com/s2underground/GhostMaps/main/";
-/// Largest map downloaded: a bigger one would unpack to more than `kml` reads.
-const MAX_FILE: u64 = 25_000_000;
+/// Maps over this size are downloaded only after a warning.
+const LARGE: u64 = 25_000_000;
+/// Largest map downloaded.
+const MAX_FILE: u64 = 150_000_000;
 
 /// A map in the GhostMaps repository.
 #[derive(Clone, Debug, PartialEq)]
@@ -185,13 +187,20 @@ fn safe_name(s: &str) -> String {
 /// Fetch over HTTPS with the system's curl (part of macOS, Windows 10 and most Linux systems),
 /// which saves Dispatch from carrying its own TLS. At most `most` bytes.
 pub fn fetch(url: &str, most: u64, redirects: bool) -> Result<Vec<u8>, String> {
+    // large ones get longer, for connections down to about 0.4 Mbit/s
+    let seconds = (most / 50_000).max(300);
     let mut c = std::process::Command::new("curl");
     if redirects {
         c.arg("--location");
     }
     c.args(["--fail", "--silent", "--show-error"])
         .args(["--proto", "=https", "--proto-redir", "=https"])
-        .args(["--connect-timeout", "20", "--max-time", "300"])
+        .args([
+            "--connect-timeout",
+            "20",
+            "--max-time",
+            &seconds.to_string(),
+        ])
         .args(["--max-filesize", &most.to_string(), "--", url])
         .stdin(std::process::Stdio::null());
     #[cfg(windows)]
@@ -273,6 +282,7 @@ enum Msg {
     Read(String, Result<Layer, String>),
     List(Result<Vec<Remote>, String>),
     Got(Remote, Result<Vec<u8>, String>),
+    Dropped(String, Result<Vec<u8>, String>),
 }
 
 pub struct Layers {
@@ -284,6 +294,8 @@ pub struct Layers {
     everything: bool,
     filter: String,
     error: String,
+    /// A large map to be downloaded if the operator says so.
+    ask: Option<Remote>,
     pub open: bool,
     tx: mpsc::Sender<Msg>,
     rx: mpsc::Receiver<Msg>,
@@ -301,6 +313,7 @@ impl Layers {
             everything: false,
             filter: String::new(),
             error: String::new(),
+            ask: None,
             open: false,
             tx,
             rx,
@@ -397,16 +410,21 @@ impl Layers {
 
     fn drop_file(&mut self, p: &Path) {
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned());
-        let r = match name {
-            Some(n) if is_map(&n) => std::fs::read(p)
-                .map_err(|e| e.to_string())
-                .and_then(|d| kml::open(&d).map(|_| d))
-                .and_then(|d| self.add(&n, &d, None))
-                .map_err(|e| format!("{n}: {e}")),
-            _ => Err("only .kmz and .kml files can be added to the map".into()),
-        };
-        self.error = r.err().unwrap_or_default();
+        self.error.clear();
         self.open = true;
+        match name {
+            // a large one takes a while to check
+            Some(n) if is_map(&n) => {
+                let (p, tx) = (p.to_path_buf(), self.tx.clone());
+                std::thread::spawn(move || {
+                    let d = std::fs::read(p)
+                        .map_err(|e| e.to_string())
+                        .and_then(|d| kml::open(&d).map(|_| d));
+                    let _ = tx.send(Msg::Dropped(n, d));
+                });
+            }
+            _ => self.error = "only .kmz and .kml files can be added to the map".into(),
+        }
     }
 
     fn message(&mut self, m: Msg) {
@@ -422,6 +440,11 @@ impl Layers {
                 match r {
                     Ok(v) => self.remote = v,
                     Err(e) => self.error = e,
+                }
+            }
+            Msg::Dropped(name, data) => {
+                if let Err(e) = data.and_then(|d| self.add(&name, &d, None)) {
+                    self.error = format!("{name}: {e}");
                 }
             }
             Msg::Got(r, data) => {
@@ -455,7 +478,7 @@ impl Layers {
         self.getting.insert(r.path.clone());
         let (r, tx) = (r.clone(), self.tx.clone());
         std::thread::spawn(move || {
-            let d = fetch(&url(&r.path), MAX_FILE, true).and_then(|d| {
+            let d = fetch(&url(&r.path), r.size.min(MAX_FILE), true).and_then(|d| {
                 if d.len() as u64 != r.size || blob_sha(&d) != r.sha {
                     return Err("changed or cut short on the way: refresh the list".into());
                 }
@@ -470,7 +493,7 @@ impl Layers {
         self.error.clear();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let r = fetch(LIST, MAX_FILE, true).and_then(|d| parse_list(&String::from_utf8_lossy(&d)));
+            let r = fetch(LIST, LARGE, true).and_then(|d| parse_list(&String::from_utf8_lossy(&d)));
             let _ = tx.send(Msg::List(r));
         });
     }
@@ -491,9 +514,9 @@ impl Layers {
         v.retain(|r| {
             let (key, date) = r.product();
             r.size <= MAX_FILE
-                && mine.iter().any(|m| {
-                    m.0 == key && (date > m.1 || (r.path == m.2.path && r.sha != m.2.sha))
-                })
+                && mine
+                    .iter()
+                    .any(|m| m.0 == key && (date > m.1 || (r.path == m.2.path && r.sha != m.2.sha)))
                 && !mine.iter().any(|m| m.2.path == r.path && m.2.sha == r.sha)
         });
         v
@@ -543,6 +566,48 @@ impl Layers {
             .default_size([520.0, 420.0])
             .show(ctx, |ui| self.contents(ui));
         self.open = open;
+        self.warning(ctx);
+    }
+
+    /// Ask before a large map is downloaded.
+    fn warning(&mut self, ctx: &egui::Context) {
+        let Some(r) = self.ask.clone() else {
+            return;
+        };
+        let mut answer = None;
+        egui::Window::new("Large map")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.set_max_width(380.0);
+                ui.label(RichText::new(r.title()).strong());
+                let mb = r.size as f64 / 1e6;
+                ui.label(format!(
+                    "This map is {mb:.0} MB. On a slow or metered connection that takes long or \
+                     costs money: at 5 Mbit/s, about {:.0} minutes.",
+                    (mb * 8.0 / 5.0 / 60.0).ceil()
+                ));
+                ui.label(
+                    "A map this large can also take up to 1 GB of memory, needs some seconds to appear each time \
+                     Dispatch starts, and can make the map slower. You can switch it off or \
+                     delete it under Layers.",
+                );
+                ui.horizontal(|ui| {
+                    if ui.button("Download anyway").clicked() {
+                        answer = Some(true);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+        if let Some(yes) = answer {
+            self.ask = None;
+            if yes {
+                self.get(&r);
+            }
+        }
     }
 
     fn contents(&mut self, ui: &mut egui::Ui) {
@@ -659,9 +724,14 @@ impl Layers {
                         } else if here.is_some_and(|i| i.sha == r.sha) {
                             ui.label(RichText::new("have it").weak());
                         } else if r.size > MAX_FILE {
-                            ui.label(RichText::new("too large").weak());
+                            ui.label(RichText::new("too large").weak())
+                                .on_hover_text("Dispatch takes maps up to 150 MB");
                         } else {
-                            let b = if here.is_some() { "Update" } else { "Get" };
+                            let b = match here.is_some() {
+                                true => "Update",
+                                false if r.size > LARGE => "Get (large)...",
+                                false => "Get",
+                            };
                             if ui.small_button(b).clicked() {
                                 get = Some(r.clone());
                             }
@@ -678,7 +748,11 @@ impl Layers {
             });
         if let Some(r) = get {
             self.error.clear();
-            self.get(&r);
+            if r.size > LARGE {
+                self.ask = Some(r);
+            } else {
+                self.get(&r);
+            }
         }
     }
 }
@@ -761,8 +835,12 @@ mod tests {
     fn checksums_and_updates() {
         // git hash-object of an empty file, "hello\n", and lengths around a block's end
         assert_eq!(blob_sha(b""), "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391");
-        assert_eq!(blob_sha(b"hello\n"), "ce013625030ba8dba906f756967f9e9ca394464a");
-        SHAS.iter().for_each(|(n, s)| assert_eq!(blob_sha(&vec![b'a'; *n]), *s, "{n}"));
+        assert_eq!(
+            blob_sha(b"hello\n"),
+            "ce013625030ba8dba906f756967f9e9ca394464a"
+        );
+        SHAS.iter()
+            .for_each(|(n, s)| assert_eq!(blob_sha(&vec![b'a'; *n]), *s, "{n}"));
 
         let dir = std::env::temp_dir().join("dispatch-no-layers-here");
         let mut l = Layers::new(dir);
