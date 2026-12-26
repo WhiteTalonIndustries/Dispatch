@@ -5,7 +5,7 @@
 name = "dispatch-gui"
 description = "Dispatch HF station GUI (FT8, JS8) on a Digirig Mobile, Digirig Lite or VOX sound card"
 license = "GPL-3.0-or-later"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 authors = ["Robert Larson (KQ4TGD)"]
 

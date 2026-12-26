@@ -5,7 +5,7 @@ exclude = ["crates/dispatch-radio", "crates/dispatch-gui"]
 resolver = "2"
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 authors = ["Robert Larson (KQ4TGD)"]
 
