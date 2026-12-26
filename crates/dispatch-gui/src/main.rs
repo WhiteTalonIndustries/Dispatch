@@ -19,9 +19,11 @@
 mod crash;
 mod kml;
 mod layers;
+mod mail;
 mod map;
 mod night;
 mod osm;
+mod sched;
 mod search;
 mod tfrs;
 mod waterfall;
@@ -36,16 +38,40 @@ use std::ops::{Deref, DerefMut};
 use std::time::Duration;
 use waterfall::Waterfall;
 
+/// Ask for a folder with the Mac's own chooser, without holding up the window.
+#[cfg(target_os = "macos")]
+fn pick_folder() -> std::sync::mpsc::Receiver<Option<String>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let ask = "POSIX path of (choose folder with prompt \"Save recordings in:\")";
+        let out = std::process::Command::new("osascript").args(["-e", ask]).output();
+        let path = out.ok().filter(|o| o.status.success()).and_then(|o| {
+            let p = String::from_utf8(o.stdout).ok()?;
+            let p = p.trim_end_matches('\n');
+            Some(if p.len() > 1 { p.trim_end_matches('/') } else { p }.to_string())
+        });
+        let _ = tx.send(path);
+    });
+    rx
+}
+
 const TX_COLOR: Color32 = Color32::from_rgb(255, 110, 90);
 const MY_COLOR: Color32 = Color32::from_rgb(255, 210, 90);
 const CQ_COLOR: Color32 = Color32::from_rgb(120, 220, 120);
 
 struct App {
+    /// The answer of the folder chooser, while it is open.
+    #[cfg(target_os = "macos")]
+    rec_pick: Option<std::sync::mpsc::Receiver<Option<String>>>,
     s: Session,
     wf: Waterfall,
     show_radio: bool,
     show_inbox: bool,
     show_map: bool,
+    show_mail: bool,
+    mail: mail::MailView,
+    show_sched: bool,
+    sched: sched::SchedView,
     map: map::MapView,
     /// Decode list: select-and-copy text instead of click-to-reply.
     select_text: bool,
@@ -94,7 +120,13 @@ impl App {
         App {
             show_radio: s.cfg.get("call", "").is_empty(),
             show_inbox: false,
+            #[cfg(target_os = "macos")]
+            rec_pick: None,
             show_map: false,
+            show_mail: false,
+            mail: mail::MailView::default(),
+            show_sched: false,
+            sched: sched::SchedView::default(),
             map: map::MapView::new(&conf_dir()),
             select_text: false,
             copy_all: false,
@@ -289,6 +321,53 @@ impl App {
     }
 
     /// Record the received audio: a toggle showing the time recorded.
+    /// Where recordings go; true if it was changed.
+    fn rec_folder_row(&mut self, ui: &mut egui::Ui) -> bool {
+        ui.label("Recordings folder");
+        let was = self.cfg.get("rec_dir", "");
+        let mut dir = was.clone();
+        ui.add(
+            egui::TextEdit::singleline(&mut dir)
+                .desired_width(300.0)
+                .hint_text("~/.dispatch/recordings"),
+        )
+        .on_hover_text(
+            "Where Rec and the SWL schedule save. Empty: the usual folder. Recordings already \
+             made stay where they are",
+        );
+        ui.horizontal(|ui| {
+            #[cfg(target_os = "macos")]
+            {
+                if let Some(rx) = &self.rec_pick {
+                    match rx.try_recv() {
+                        Ok(p) => {
+                            if let Some(p) = p {
+                                dir = p;
+                            }
+                            self.rec_pick = None;
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => self.rec_pick = None,
+                        Err(_) => ui.ctx().request_repaint_after(Duration::from_millis(300)),
+                    }
+                }
+                let free = self.rec_pick.is_none();
+                if ui.add_enabled(free, egui::Button::new("Choose...")).clicked() {
+                    self.rec_pick = Some(pick_folder());
+                }
+            }
+            if ui.add_enabled(!dir.is_empty(), egui::Button::new("Usual folder")).clicked() {
+                dir.clear();
+            }
+        });
+        if let Err(e) = dispatch_app::rec::folder(&dir) {
+            ui.label(RichText::new(format!("Not usable: {e}")).small().color(TX_COLOR));
+        }
+        if dir != was {
+            self.cfg.set("rec_dir", &dir);
+        }
+        dir != was
+    }
+
     fn rec_button(&mut self, ui: &mut egui::Ui) {
         let recording = self.s.rec.is_some();
         let label = match &self.s.rec {
@@ -302,9 +381,11 @@ impl App {
         };
         let hover = match &self.s.rec {
             Some(r) => format!("Recording to {}; click to stop", r.path().display()),
-            None => "Record the received audio to a WAV file (12 kHz mono) in \
-                     ~/.dispatch/recordings, named for the time, frequency and mode"
-                .to_string(),
+            None => format!(
+                "Record the received audio to a WAV file (12 kHz mono) in {}, named for the \
+                 time, frequency and mode. Choose the folder in the Radio panel",
+                self.s.rec_folder().display()
+            ),
         };
         if ui.selectable_label(recording, label).on_hover_text(hover).clicked() {
             if recording {
@@ -452,6 +533,12 @@ impl App {
             }
             ui.separator();
             self.rec_button(ui);
+            let label = match self.s.sched.running() {
+                Some(_) => RichText::new("⏰").color(MY_COLOR),
+                None => RichText::new("⏰"),
+            };
+            ui.toggle_value(&mut self.show_sched, label)
+                .on_hover_text("SWL schedule: record shortwave broadcasts at set times, then go back");
             if ui.toggle_value(&mut self.show_radio, "⚙ Radio").clicked() {
                 self.found = None; // look for devices again when the panel opens
             }
@@ -464,6 +551,16 @@ impl App {
             };
             ui.toggle_value(&mut self.show_inbox, label)
                 .on_hover_text("Stored messages");
+            let unread = self.s.mail.mailbox.unread();
+            let label = if self.s.mail.running() {
+                RichText::new("Winlink …").color(CQ_COLOR)
+            } else if unread > 0 {
+                RichText::new(format!("Winlink ({unread})")).color(MY_COLOR)
+            } else {
+                RichText::new("Winlink")
+            };
+            ui.toggle_value(&mut self.show_mail, label)
+                .on_hover_text("Winlink e-mail, over the Internet or by radio (ARDOP or Mercury)");
             ui.toggle_value(&mut self.show_map, "Map")
                 .on_hover_text("Reports and stations heard, on a map (works offline)");
             if self.transmitting && self.status.contains("[auto]") {
@@ -478,7 +575,7 @@ impl App {
             // level, slot and clock: at the right edge, or on the next row if the window is narrow
             // (measured from the cursor: in a wrapping row the available width is the row's)
             let room = ui.max_rect().right() - ui.cursor().left();
-            if room >= 280.0 {
+            if room >= if self.mode().slotted() { 264.0 } else { 196.0 } {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     self.clock(ui, true);
                 });
@@ -748,6 +845,8 @@ impl App {
         if rescan {
             self.found = None;
         }
+        ui.separator();
+        changed |= self.rec_folder_row(ui);
         ui.separator();
         ui.label("My JS8 groups");
         let mut g = self.cfg.get("groups", "");
@@ -1540,9 +1639,19 @@ impl App {
     }
 }
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    /// Before every frame, and also while the window is hidden or minimized: mail, the SWL
+    /// schedule and the log go on then.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.s.poll();
+        self.s.schedule_poll(utc());
+        if std::mem::take(&mut self.s.restart) {
+            self.start(); // a Winlink call is over, or a scheduled slot begins or ends
+        }
         dispatch_radio::update_monitor(&self.s);
+        ctx.request_repaint_after(Duration::from_millis(60));
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.feed_waterfall();
         let home = dispatch_app::geo::maidenhead(&self.s.cfg.get("grid", ""));
         let news = self.map.watch(home);
@@ -1579,6 +1688,12 @@ impl eframe::App for App {
                         .auto_shrink([false, false])
                         .show(ui, |ui| self.radio_panel(ui))
                 });
+        }
+        if self.show_sched {
+            self.show_sched = self.sched.show(ui.ctx(), &mut self.s);
+        }
+        if self.show_mail {
+            self.show_mail = self.mail.show(ui.ctx(), &mut self.s);
         }
         if self.show_map {
             let hours = self.s.tak_settings().hours;
@@ -1685,6 +1800,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self) {
+        self.mail.keep_draft(&mut self.s);
         self.cfg.save();
         if let Some(mut e) = self.engine.take() {
             e.stop();

@@ -72,6 +72,8 @@ cp -R docs/manual "$OUT/manual"
 cp crates/dispatch-app/LICENSE "$OUT/LICENSE"
 cp LICENSE-MIT "$OUT/LICENSE-MIT"
 cp crates/dispatch-modes/LICENSE-ft8_lib "$OUT/LICENSE-ft8_lib"
+cp crates/dispatch-app/LICENSE-winlink "$OUT/LICENSE-winlink"
+cp crates/dispatch-ardop/LICENSE-ardop "$OUT/LICENSE-ardop"
 cp packaging/THIRD-PARTY-LICENSES.txt "$OUT/"
 [ -f ../SPEC.md ] && cp ../SPEC.md "$OUT/SPEC.md"
 # GPL: the source goes with the binaries

@@ -9,7 +9,9 @@
 use crate::air::Air;
 use crate::cat;
 use crate::op::{self, Engine, Event, Heard, Mode, Settings, Shared, TxRequest};
+use crate::schedule::Schedule;
 use crate::tak::{Tak, TakSettings, MESH};
+use crate::winlink::{telnet::SERVER, Call, Client, Via};
 use dispatch_modes::js8::message::is_target;
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -234,6 +236,15 @@ pub struct Session {
     pub cw_rx_wpm: f64,
     /// Reports heard, for the TAK map.
     pub tak: Tak,
+    /// Winlink mail.
+    pub mail: Client,
+    /// The radio was running when a Winlink call needed it: start it again afterwards.
+    mail_resume: bool,
+    /// A Winlink call is done with the radio, or the SWL schedule wants it: the user interface should
+    /// start it now.
+    pub restart: bool,
+    /// SWL recordings to make at set times.
+    pub sched: Schedule,
 }
 impl Session {
     pub fn new(replay: Vec<String>) -> Session {
@@ -246,7 +257,7 @@ impl Session {
                 .ok()
         });
         let tx_hz = cfg.get("tx_hz", "1500").parse().unwrap_or(1500.0);
-        Session {
+        let mut s = Session {
             cfg,
             engine: None,
             shared: None,
@@ -269,6 +280,140 @@ impl Session {
             rec: None,
             cw_rx_wpm: 0.0,
             tak: Tak::new(Some(conf_dir().join("tak-sent.txt"))),
+            mail: Client::open(&conf_dir().join("winlink")),
+            mail_resume: false,
+            restart: false,
+            sched: Schedule::open(&conf_dir().join("swl-schedule.txt")),
+        };
+        s.schedule_recover();
+        s
+    }
+
+    /// The Winlink connection the settings describe: by Mercury or ARDOP to `wl_them` if
+    /// `wl_via` says so, else over the Internet.
+    pub fn mail_call(&self) -> Call {
+        let via = match self.cfg.get("wl_via", "internet").as_str() {
+            "mercury" => {
+                let at = self.cfg.get("merc_at", "");
+                Via::Mercury {
+                    at: if at.trim().is_empty() { "127.0.0.1".into() } else { at },
+                    hz: self.cfg.get("merc_hz", "500").parse().unwrap_or(500),
+                }
+            }
+            "ardop" => Via::Ardop {
+                hz: self.cfg.get("ardop_hz", "500").parse().unwrap_or(500),
+                polite: self.cfg.get("ardop_busy", "1") == "1",
+            },
+            _ => {
+                let server = self.cfg.get("wl_server", "");
+                Via::Internet {
+                    server: if self.cfg.get("wl_test", "0") == "1" {
+                        crate::winlink::telnet::TEST_SERVER.into()
+                    } else if server.trim().is_empty() {
+                        SERVER.into()
+                    } else {
+                        server
+                    },
+                }
+            }
+        };
+        Call {
+            direct: self.cfg.get("wl_direct", "0") == "1" && via.by_radio(),
+            via,
+            me: self.cfg.get("call", "").trim().to_ascii_uppercase(),
+            grid: self.cfg.get("grid", "").trim().to_ascii_uppercase(),
+            them: self.cfg.get("wl_them", "").trim().to_ascii_uppercase(),
+            largest: self.cfg.get("wl_largest", "20000").parse().unwrap_or(20_000),
+        }
+    }
+
+    /// The dial for the Winlink gateway, if one is set.
+    pub fn mail_dial(&self) -> Option<u64> {
+        self.cfg.get("wl_dial", "").parse().ok().filter(|&h: &u64| h > 0)
+    }
+
+    /// Connect to Winlink. By radio, the engine lets go of the radio first (which is tuned, with
+    /// CAT), and is started again once the call is over. `open` makes the radio, for ARDOP.
+    pub fn mail_start(&mut self, open: Opener) {
+        let call = self.mail_call();
+        if let Err(e) = self.mail.check(&call) {
+            self.status = format!("Winlink: {e}");
+            return;
+        }
+        let by_radio = call.via.by_radio();
+        if by_radio && !self.replay.is_empty() {
+            self.status = "Winlink: not by radio while recordings are being replayed".into();
+            return;
+        }
+        if matches!(call.via, Via::Ardop { .. })
+            && self.mail_dial().or(self.dial_hz()).is_some_and(|hz| !TX_RANGE.contains(&hz))
+        {
+            self.status = "Winlink: the dial is outside 1.8-54 MHz".into();
+            return;
+        }
+        if by_radio && self.sched.running().is_some() {
+            self.status = "Winlink: a scheduled SWL recording has the radio; end it first".into();
+            return;
+        }
+        if by_radio && self.transmitting {
+            self.status = "Winlink: wait until the transmission is over, or halt it".into();
+            return;
+        }
+        if by_radio {
+            self.mail_resume = self.engine.is_some();
+            if self.mail_resume {
+                self.stop();
+            }
+            if let Some(hz) = self.mail_dial().filter(|_| cat_settings(&self.cfg).is_some()) {
+                if !TX_RANGE.contains(&hz) {
+                    self.status = "Winlink: the gateway's dial is outside 1.8-54 MHz".into();
+                    self.restart = std::mem::take(&mut self.mail_resume);
+                    return;
+                }
+                if !self.cat_tune_to(hz, cat::RigMode::Data) {
+                    // never call on whatever frequency the radio happens to be on
+                    self.restart = std::mem::take(&mut self.mail_resume);
+                    return;
+                }
+            }
+        }
+        if let Err(e) = self.mail.start(call, Some(open)) {
+            self.status = format!("Winlink: {e}");
+            self.restart = std::mem::take(&mut self.mail_resume);
+        }
+    }
+
+    /// True (and says so) while a Winlink call has the radio.
+    fn mail_has_radio(&mut self) -> bool {
+        let modem = self.mail.modem();
+        if let Some(m) = modem {
+            self.status = format!("{m} has the radio: halt the Winlink call first");
+        }
+        modem.is_some()
+    }
+
+    fn mail_poll(&mut self) {
+        if !self.mail.running() {
+            return;
+        }
+        let on_radio = self.mail.on_radio();
+        let news = self.mail.poll();
+        for n in &news.notes {
+            self.note(n);
+        }
+        self.new_for_me |= news.received > 0;
+        self.status = self.mail.status.clone();
+        if on_radio {
+            self.transmitting = self.mail.ptt;
+            let rows = std::mem::take(&mut self.mail.rows);
+            if !rows.is_empty() {
+                self.level_dbfs = self.mail.level_dbfs;
+                self.wf_out.extend(rows.into_iter().map(WfItem::Row));
+            }
+        }
+        if news.over && on_radio {
+            self.transmitting = false;
+            self.restart = std::mem::take(&mut self.mail_resume);
         }
     }
 
@@ -485,8 +630,15 @@ impl Session {
         }
     }
 
-    /// Start recording the received audio (to `path`, or a new file under
-    /// ~/.dispatch/recordings named for the time, dial and mode).
+    /// The folder recordings go to: the one chosen (`rec_dir`), or the usual one.
+    pub fn rec_folder(&self) -> std::path::PathBuf {
+        crate::rec::folder(&self.cfg.get("rec_dir", ""))
+            .unwrap_or_else(|_| crate::rec::usual_folder())
+    }
+
+    /// Start recording the received audio (to `path`, or a new file in the recordings folder,
+    /// named for the time, dial and mode). If the chosen folder can't be written, as when its
+    /// disk isn't connected, the recording goes to the usual one rather than being lost.
     pub fn start_rec(&mut self, path: Option<std::path::PathBuf>) {
         if self.rec.is_some() {
             return;
@@ -495,9 +647,20 @@ impl Session {
             Mode::Swl => format!("SWL-{}", self.swl_demod()),
             m => m.name().to_string(),
         };
-        let path =
-            path.unwrap_or_else(|| crate::rec::default_path(utc(), self.dial_hz(), &what));
-        match crate::rec::Recorder::create(&path) {
+        let dir = self.rec_folder();
+        let mut path =
+            path.unwrap_or_else(|| crate::rec::path_in(&dir, utc(), self.dial_hz(), &what));
+        let mut made = crate::rec::Recorder::create(&path);
+        let usual = crate::rec::usual_folder();
+        if let (Err(e), true, Some(name)) = (&made, dir != usual, path.file_name()) {
+            if path.parent() == Some(dir.as_path()) {
+                let msg = format!("can't record in the folder you chose ({e}); using the usual one");
+                path = usual.join(name);
+                self.note(&msg);
+                made = crate::rec::Recorder::create(&path);
+            }
+        }
+        match made {
             Ok(r) => {
                 self.rec = Some(Arc::new(r));
                 self.note(&format!("recording to {}", path.display()));
@@ -528,6 +691,9 @@ impl Session {
 
     /// Read the radio's frequency by CAT and make it the dial (for when the knob was turned).
     pub fn cat_read(&mut self) {
+        if self.mail_has_radio() {
+            return;
+        }
         let Some((proto, baud)) = cat_settings(&self.cfg) else {
             self.status = "Choose a radio with CAT first (Radio panel)".into();
             return;
@@ -544,6 +710,9 @@ impl Session {
 
     /// Start the engine on the radio `open` makes (see `dispatch_radio::opener`).
     pub fn start(&mut self, open: Opener) {
+        if self.mail_has_radio() {
+            return;
+        }
         let engine = Engine::start(open, self.settings());
         self.shared = Some(engine.shared());
         self.engine = Some(engine);
@@ -605,6 +774,7 @@ impl Session {
     pub fn poll(&mut self) {
         // also while the radio is stopped
         self.tak.receive(self.cfg.get("tak_in", "0") == "1", utc());
+        self.mail_poll();
         let Some(sh) = self.shared.clone() else {
             return;
         };
@@ -620,6 +790,10 @@ impl Session {
                 g.level_dbfs,
             )
         };
+        // nobody draws them while the window is hidden
+        if self.wf_out.len() > 1000 {
+            self.wf_out.drain(..500);
+        }
         let nrows = rows.len();
         for (i, r) in rows.into_iter().enumerate() {
             self.wf_out.push(WfItem::Row(r));
@@ -946,6 +1120,15 @@ impl Session {
     }
 
     pub fn halt(&mut self) {
+        if let Some(modem) = self.mail.modem() {
+            self.mail.stop();
+            self.status = match modem {
+                "ARDOP" => "Transmission halted, and the contact dropped",
+                _ => "Halting: Mercury tells the other station, then stops",
+            }
+            .into();
+            return;
+        }
         if let Some(sh) = &self.shared {
             sh.lock().unwrap().halt = true;
         }
@@ -1004,6 +1187,9 @@ impl Session {
 
     /// Read the radio's frequency by CAT, to check the connection.
     pub fn cat_test(&mut self) {
+        if self.mail_has_radio() {
+            return;
+        }
         let Some((proto, baud)) = cat_settings(&self.cfg) else {
             self.status = "Choose a radio with CAT first".into();
             return;
@@ -1045,23 +1231,32 @@ impl Session {
     }
 
     pub fn cat_tune(&mut self) {
-        let Some(hz) = self.dial_hz() else { return };
+        if let Some(hz) = self.dial_hz() {
+            self.cat_tune_to(hz, self.cat_mode());
+        }
+    }
+
+    /// Set the radio to `hz` by CAT; false (and says why) if that failed.
+    pub(crate) fn cat_tune_to(&mut self, hz: u64, rm: cat::RigMode) -> bool {
+        if self.mail_has_radio() {
+            return false;
+        }
         let port: Result<String, String> = match self.cfg.get("ptt_port", "") {
             p if !p.trim().is_empty() => Ok(p),
             _ => crate::ptt::serial::guess_port(),
         };
         let Some((proto, baud)) = cat_settings(&self.cfg) else {
             self.status = "Choose your radio first (Radio panel): it has no CAT here".into();
-            return;
+            return false;
         };
-        let rm = self.cat_mode();
         let r = port.and_then(|p| {
             let mut c = cat::Cat::open(&p, proto, baud)?;
             c.tune_in(hz, rm)
         });
         match r {
             Ok(got) => {
-                self.status = format!("Radio on {:.4} MHz, {}", got as f64 / 1e6, rm.name())
+                self.status = format!("Radio on {:.4} MHz, {}", got as f64 / 1e6, rm.name());
+                true
             }
             Err(e) => {
                 self.status = format!("CAT: {e}");
@@ -1073,6 +1268,7 @@ impl Session {
                     text: format!("CAT tune failed: {e}"),
                     mine: false,
                 });
+                false
             }
         }
     }

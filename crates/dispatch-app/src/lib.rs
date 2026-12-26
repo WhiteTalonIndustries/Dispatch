@@ -11,6 +11,7 @@
 //! (`dispatch-core` and SPEC.md) is MIT.
 
 pub mod air;
+pub mod ardop;
 pub mod auto;
 pub mod callgrid;
 pub mod cat;
@@ -20,6 +21,7 @@ pub mod geo;
 pub mod illum;
 pub mod inbox;
 pub mod js8msg;
+pub mod mercury;
 pub mod modes;
 pub mod op;
 pub mod ptt;
@@ -27,8 +29,10 @@ pub mod radios;
 pub mod rec;
 pub mod replay;
 pub mod report;
+pub mod schedule;
 pub mod session;
 pub mod sim;
 pub mod station;
 pub mod tak;
 pub mod tfr;
+pub mod winlink;

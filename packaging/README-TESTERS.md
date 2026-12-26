@@ -90,6 +90,18 @@ callsign, word, city, grid, MGRS or lat,lon.
   awareness only, not for flight planning.
 - **Night light**: darkness, moonlight and shadows at your grid or the middle of the map. No network.
 
+## Winlink e-mail
+
+**Winlink** in the top bar is a mailbox for a Winlink account: over the Internet, or by radio. ARDOP
+is built in, and uses the radio you set up in Dispatch. Mercury (github.com/Rhizomatica/mercury) is
+a separate modem program you install and set up yourself, and few gateways take it yet. The manual
+has the steps.
+
+## Recording broadcasts at set times
+
+The clock button next to **Rec** goes to a broadcast at a set time (UTC), records it, and goes back to
+your mode and frequency. Dispatch must be running, the computer awake, and CAT working.
+
 ## TAK (ATAK, WinTAK)
 
 Dispatch and the TAK device must be on the same local network; TAK Server is not supported. No
@@ -125,6 +137,13 @@ don't use Dispatch for decisions about safety. Nothing received from TAK is put 
    appear on the other station's map, in the right place?
 9. **The map, layers, TFRs and night light**, above all on **Windows and Linux**, where they have not
    been tried.
+10. **Winlink over the Internet**: does a message to yourself go out and come back? Winlink hasn't
+    approved Dispatch yet, so tick **test server** first: the real servers refuse it. Sending has
+    worked there; receiving has only been tested against a stand-in server so far.
+11. **Winlink by ARDOP**, with a gateway near you: does it connect, and does mail go both ways? It has
+    been tested against ardopcf with their sound joined directly, **not yet on the air**. Tell us the
+    gateway, frequency, width and time, and send the Log. The same goes for Mercury.
+12. **A scheduled recording** with your radio on CAT: does it tune, record, and go back?
 
 ## Automatic operation
 

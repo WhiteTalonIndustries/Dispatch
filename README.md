@@ -9,6 +9,7 @@ Rust implementation of the Dispatch HF text mode (`../SPEC.md`).
 | `crates/dispatch-core` | MIT | modem (GFSK modulator, sync search, drift tracking, carrier removal, noise blanker, three-pass decoder), LDPC codes, CRC, text codec v1 with the dictionary, identifiers, frames, short ALE frames and the ALE sender/responder state machines (spec 8). No dependencies, no I/O. |
 | `crates/dispatch-cli` | MIT | `dispatch` command: encode to WAV, decode WAV, write conformance results |
 | `crates/dispatch-app` | GPL-3.0-or-later | station engine (ALE procedure on 30 s UTC slots), multi-station simulator in virtual time, PTT through OS calls (serial RTS/DTR, CM108 HID), command line; binary `dispatch-sim`. No dependencies. |
+| `crates/dispatch-ardop` | GPL-3.0-or-later | the ARDOP modem and link for Winlink calls, around the C core of ardopb (MIT, in `csrc`, with changes listed there). Building it needs a C compiler. |
 | `crates/dispatch-modes` | GPL-3.0-or-later | RTTY, CW, FT8, FT4 and JS8 encode/decode (FT8/FT4 tables from ft8_lib, MIT; JS8 from JS8Call, GPL). No dependencies. |
 | `crates/dispatch-radio` | GPL-3.0-or-later | `dispatch-station`: the station on a Digirig Mobile (PTT on serial RTS), Digirig Lite (PTT on CM108 GPIO3) or VOX. Audio via cpal, its only third-party crate, so it is built on its own; see its README. |
 | GUI (planned) | GPL-3.0-or-later | click palette, waterfall, optional FT8/JS8/RTTY decoders |
@@ -86,6 +87,28 @@ routes, circles and other drawings. It is off until you turn it on.
   Dispatch doesn't work them out or check them, and a lost packet can leave one out: use the plugin
   itself for decisions about safety.
 - TAK on a local network has no passwords. Anyone on it can send, move or delete these markers.
+
+## Winlink e-mail
+
+"Winlink" in the window's top bar (`/mail help` in the terminal version) is a Winlink mailbox built
+into Dispatch: write, read and keep messages, and exchange them over the Internet or by radio.
+
+- **Winlink hasn't approved Dispatch yet**, so its real servers refuse it. Tick "test server" (or
+  `/mail test on`) to test with cms-z.winlink.org; don't count on mail sent there being delivered.
+- It needs a Winlink account. The password is never sent as such: it answers the server's challenge.
+  With "keep" it is saved, unencrypted, in `~/.dispatch/winlink/password`, readable by your user only.
+- **By radio, ARDOP** is built in: it uses the radio, sound and keying Dispatch is set to. It listens
+  first, and doesn't call on a busy frequency. The dial is 1.5 kHz below the centre of the signal.
+- **By radio, Mercury**: Dispatch can also call through [Mercury](https://github.com/Rhizomatica/mercury), a separate HF modem program
+  that must be running and set up for your radio (sound, keying). Dispatch talks to it over TCP
+  (127.0.0.1:8300) and lets go of the radio meanwhile. Few Winlink gateways take Mercury calls.
+- Messages are in `~/.dispatch/winlink`. They are not private on the air.
+
+## SWL schedule
+
+The clock button next to "Rec" (`/sched help` in the terminal version) records broadcasts at set
+times (UTC) and then goes back to the mode and frequency you were on. Dispatch must be running, the
+computer awake, and the radio on CAT, or already tuned. The list is in `~/.dispatch/swl-schedule.txt`.
 
 ## Map
 

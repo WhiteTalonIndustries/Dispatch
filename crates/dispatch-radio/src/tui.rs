@@ -24,7 +24,10 @@ const HELP: &str = "\
 /halt (or Ctrl-X)   /auto on|off  answer queries     /seq on|off  FT8 auto-sequence
 /hbnet on|off  acknowledge heartbeats   /answer on|off  Dispatch calls   /forward on|off
 /rev on|off  RTTY reverse (mark/space swapped)     /wpm N  CW sending speed
-/rec   start or stop recording the received audio (~/.dispatch/recordings)
+/rec   start or stop recording the received audio     /recdir [FOLDER|default]   where to
+/sched   SWL recordings at set times (UTC), then back: /sched add 23:30 00:00 9650 am daily NAME
+   (days: daily, weekdays, weekends, MTWTFSS with - for days off; add the word once before the name)
+   /sched on N   /sched off N   /sched del N   /sched stop  end the one going on
 /listen [DEVICE|off]  SWL: play the received audio on DEVICE (speakers)   /vol DB  its gain
 /listenall on|off  play it in the other modes too
 /up /down [KHZ]  SWL: step the dial (default 5 kHz)   /demod am|usb|lsb  SWL radio mode
@@ -34,10 +37,22 @@ const HELP: &str = "\
 /report [N]  start a report (#CHECKIN, #SITREP, ...) with your grid and the time
 /tak on|off|test|remove   reports heard go to TAK maps   /tak HOST:PORT|all   /tak stations on|off
 /tak receive on|off   take markers from TAK devices   /tak list   show them, nearest first
+/mail   Winlink mail: list it, and how to write, read, connect and call (/mail help)
 /radio [ID]  choose your radio, or list them; shows how to connect and set it up
 /tune   set the radio by CAT    /cattest   read its frequency    /quit   (Ctrl-C)
 /freq [MHZ|preset|read]  show or set the dial (read: take the radio's by CAT)
 Anything else is sent as typed (Enter on an empty line answers the selected line).";
+
+const MAIL_HELP: &str = "\
+/mail [out|sent|archive]   list messages (the inbox without a name)   /mail read N   /mail del N
+/mail write TO[,TO...] | SUBJECT | TEXT   put a message in the outbox (\\n starts a new line)
+/mail connect   exchange mail over the Internet     /mail stop   end the connection (or Ctrl-X)
+/mail test on|off   connect to Winlink's test server, for programs not approved yet: only for tests
+/mail call STATION [MHZ]   by radio, a gateway; the radio is tuned if it has CAT
+/mail direct STATION [MHZ]   the same to another station: only messages for it alone are sent
+/mail ardop [200|500|1000|2000] [check on|off]   call by ARDOP, built in; listens first, unless off
+/mail mercury [HOST:PORT] [500|2300|2750]   call through Mercury: where it runs, how wide
+/mail password PASSWORD   your Winlink account's, saved on this computer (- removes it)";
 
 mod term {
     //! Raw terminal mode and window size, through the C library.
@@ -277,6 +292,236 @@ impl Tui {
         true
     }
 
+    fn sched(&mut self, arg: &str) {
+        use dispatch_app::schedule::{days_text, parse_days, parse_time, time_text, Entry};
+        if arg == "help" {
+            let from = HELP.lines().skip_while(|l| !l.starts_with("/sched"));
+            self.info = from.take(3).map(String::from).collect();
+            return;
+        }
+        let (what, rest) = arg.split_once(' ').unwrap_or((arg, ""));
+        let n = rest.trim().parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+        let n = n.filter(|&n| n < self.s.sched.entries.len());
+        let r: Result<(), String> = (|| {
+            match what {
+                "" => return Ok(()),
+                "stop" => {
+                    self.s.schedule_stop();
+                    return Ok(());
+                }
+                "add" => {
+                    let w: Vec<&str> = rest.split_whitespace().collect();
+                    let [a, b, freq, demod, days, ref name @ ..] = w[..] else {
+                        return Err("/sched add 23:30 00:00 9650 am daily NAME".into());
+                    };
+                    let time = |s: &str| parse_time(s).ok_or(format!("not a time: {s}"));
+                    let (a, b) = (time(a)?, time(b)?);
+                    let once = name.first() == Some(&"once");
+                    let e = Entry {
+                        on: true,
+                        days: parse_days(days).ok_or(format!("not days: {days}"))?,
+                        start: a,
+                        len: (b + 1440 - a) % 1440,
+                        hz: dispatch_app::session::parse_freq(freq)?,
+                        demod: demod.to_ascii_uppercase(),
+                        once,
+                        name: name[once as usize..].join(" "),
+                    };
+                    e.check()?;
+                    self.s.sched.entries.push(e);
+                    self.s.sched.entries.sort_by_key(|e| e.start);
+                }
+                "on" | "off" | "del" => {
+                    let n = n.ok_or("which one? /sched lists them")?;
+                    let e = &self.s.sched.entries[n];
+                    if self.s.sched.running().is_some_and(|r| r.0 == e) {
+                        return Err("it is going on now: /sched stop first".into());
+                    }
+                    if what == "del" {
+                        self.s.sched.entries.remove(n);
+                    } else {
+                        self.s.sched.entries[n].on = what == "on";
+                    }
+                }
+                _ => return Err(format!("unknown: /sched {what}")),
+            }
+            self.s.sched.save()
+        })();
+        let list = self.s.sched.entries.iter().enumerate().map(|(i, e)| {
+            format!(
+                "{:>2} {} {}-{} {}{} {}",
+                i + 1,
+                if e.on { "on " } else { "off" },
+                time_text(e.start),
+                time_text(e.start + e.len),
+                days_text(e.days),
+                if e.once { " once" } else { "" },
+                e.title()
+            )
+        });
+        self.info = list.collect();
+        if self.info.is_empty() {
+            self.info = vec!["nothing scheduled: /sched add 23:30 00:00 9650 am daily NAME".into()];
+        }
+        if let Err(e) = r {
+            self.info.insert(0, e);
+        }
+    }
+
+    fn mail(&mut self, arg: &str) {
+        use dispatch_app::winlink::{message, Folder, Message};
+        let (what, rest) = arg.split_once(' ').unwrap_or((arg, ""));
+        let rest = rest.trim();
+        // numbers are those of the folder listed last
+        let folder = Folder::ALL
+            .into_iter()
+            .find(|f| f.name() == self.s.cfg.get("wl_folder", "in"))
+            .unwrap_or(Folder::In);
+        let nth = |s: &Session| {
+            let n = rest.parse::<usize>().ok()?.checked_sub(1)?;
+            s.mail.mailbox.list.iter().filter(|e| e.folder == folder).nth(n).cloned()
+        };
+        match what {
+            "help" => self.info = MAIL_HELP.lines().map(String::from).collect(),
+            "" | "in" | "out" | "sent" | "archive" => {
+                let what = if what.is_empty() { "in" } else { what };
+                self.s.cfg.set("wl_folder", what);
+                let l = self.s.mail.mailbox.list.iter().filter(|e| e.folder.name() == what);
+                self.info = l
+                    .enumerate()
+                    .take(12)
+                    .map(|(i, e)| {
+                        let who = match e.folder {
+                            Folder::In | Folder::Archive => e.msg.from.clone(),
+                            _ => e.msg.to.join(","),
+                        };
+                        let new = if e.unread { "NEW " } else { "" };
+                        format!("{:>2} {} {who}  {new}{}", i + 1, message::date(e.msg.t), e.msg.subject)
+                    })
+                    .collect();
+                if self.info.is_empty() {
+                    self.info = vec![format!("Winlink {what}: no messages (/mail help)")];
+                }
+            }
+            "read" => match nth(&self.s) {
+                Some(e) => {
+                    let m = &e.msg;
+                    self.info = vec![
+                        format!("{} from {} to {}", message::date(m.t), m.from, m.to.join(", ")),
+                        m.subject.clone(),
+                    ];
+                    self.info.extend(m.body.lines().map(String::from));
+                    for f in &m.files {
+                        self.info.push(format!("[attachment {}, {} bytes]", f.name, f.data.len()));
+                    }
+                    self.s.mail.mailbox.set_read(e.folder, &m.mid);
+                }
+                None => self.info = vec!["/mail read N: a number from the list".into()],
+            },
+            "del" => match nth(&self.s) {
+                Some(e) => {
+                    if let Err(e) = self.s.mail.mailbox.delete(e.folder, &e.msg.mid) {
+                        self.info = vec![format!("not deleted: {e}")];
+                    }
+                }
+                None => self.info = vec!["/mail del N: a number from the list".into()],
+            },
+            "write" => {
+                let p: Vec<&str> = rest.splitn(3, '|').map(str::trim).collect();
+                let [to, subject, text] = p[..] else {
+                    self.info = vec!["/mail write TO | SUBJECT | TEXT".into()];
+                    return;
+                };
+                let me = self.s.cfg.get("call", "");
+                let r = message::addresses(to).and_then(|to| {
+                    let m = Message::new(&me, to, subject, &text.replace("\\n", "\n"), utc());
+                    m.check()?;
+                    let r = self.s.mail.mailbox.add(Folder::Out, m);
+                    r.map_err(|e| format!("not saved: {e}"))
+                });
+                self.info = vec![match r {
+                    Ok(()) => "in the outbox; /mail connect or /mail call sends it".into(),
+                    Err(e) => format!("not sent: {e}"),
+                }];
+            }
+            "password" if !rest.is_empty() => {
+                let p = if rest == "-" { "" } else { rest };
+                self.info = vec![match self.s.mail.set_password(p, true) {
+                    Ok(()) if p.is_empty() => "Winlink password removed".into(),
+                    Ok(()) => "Winlink password saved".into(),
+                    Err(e) => e,
+                }];
+            }
+            "ardop" | "mercury" => {
+                self.s.cfg.set("wl_radio", what);
+                for w in rest.split_whitespace() {
+                    match w.parse::<u32>() {
+                        Ok(hz) if what == "ardop" && dispatch_app::ardop::WIDTHS.contains(&hz) => {
+                            self.s.cfg.set("ardop_hz", hz)
+                        }
+                        Ok(hz) if what == "mercury" && dispatch_app::mercury::WIDTHS.contains(&hz) => {
+                            self.s.cfg.set("merc_hz", hz)
+                        }
+                        _ if what == "mercury" => self.s.cfg.set("merc_at", w),
+                        _ if w == "check" => {}
+                        _ if w == "on" || w == "off" => {
+                            self.s.cfg.set("ardop_busy", if w == "on" { "1" } else { "0" })
+                        }
+                        _ => {
+                            self.info = vec![format!("not a width ARDOP has: {w}")];
+                            return;
+                        }
+                    }
+                }
+                self.s.cfg.save();
+                let c = &self.s.cfg;
+                self.info = vec![if what == "ardop" {
+                    let first = if c.get("ardop_busy", "1") == "1" { "listens first" } else { "calls without listening" };
+                    format!("/mail call uses ARDOP, {} Hz, and {first}", c.get("ardop_hz", "500"))
+                } else {
+                    let at = c.get("merc_at", "127.0.0.1:8300");
+                    format!("/mail call uses Mercury at {at}, {} Hz", c.get("merc_hz", "500"))
+                }];
+            }
+            "test" if rest == "on" || rest == "off" => {
+                self.s.cfg.set("wl_test", if rest == "on" { "1" } else { "0" });
+                self.s.cfg.save();
+                self.info = vec![if rest == "on" {
+                    "/mail connect uses Winlink's test server: mail may not be delivered".into()
+                } else {
+                    "/mail connect uses Winlink's real servers".into()
+                }];
+            }
+            "connect" => {
+                self.s.cfg.set("wl_via", "internet");
+                self.s.mail_start(crate_opener(&self.s));
+            }
+            "call" | "direct" if !rest.is_empty() => {
+                let (them, mhz) = rest.split_once(' ').unwrap_or((rest, ""));
+                let dial = if mhz.trim().is_empty() {
+                    String::new()
+                } else {
+                    match dispatch_app::session::parse_freq(mhz) {
+                        Ok(hz) => hz.to_string(),
+                        Err(e) => {
+                            self.info = vec![e];
+                            return;
+                        }
+                    }
+                };
+                let radio = self.s.cfg.get("wl_radio", "ardop");
+                self.s.cfg.set("wl_via", radio);
+                self.s.cfg.set("wl_them", them.to_ascii_uppercase());
+                self.s.cfg.set("wl_dial", dial);
+                self.s.cfg.set("wl_direct", if what == "direct" { "1" } else { "0" });
+                self.s.cfg.save();
+                self.s.mail_start(crate_opener(&self.s));
+            }
+            "stop" => self.s.mail.stop(),
+            _ => self.info = MAIL_HELP.lines().map(String::from).collect(),
+        }
+    }
+
     fn line_heard(&self, n: usize) -> Option<usize> {
         // lines are numbered from the newest (1) back
         self.s.lines.len().checked_sub(n)
@@ -380,6 +625,19 @@ impl Tui {
                     self.s.start_rec(None);
                 }
                 self.info = vec![self.s.status.clone()];
+            }
+            "/recdir" => {
+                let dir = if arg == "default" { "" } else { arg };
+                self.info = vec![match dispatch_app::rec::folder(dir) {
+                    Err(e) => format!("/recdir: {e}"),
+                    Ok(_) => {
+                        if !arg.is_empty() {
+                            self.s.cfg.set("rec_dir", dir);
+                            self.s.cfg.save();
+                        }
+                        format!("recordings go to {}", self.s.rec_folder().display())
+                    }
+                }];
             }
             "/freq" => match arg {
                 "" => {
@@ -519,6 +777,8 @@ impl Tui {
                     }
                 }
             }
+            "/mail" => self.mail(arg),
+            "/sched" => self.sched(arg),
             "/tak" => {
                 match arg {
                     "" => {}
@@ -657,7 +917,9 @@ impl Tui {
             .unwrap_or_default();
         let me = self.s.cfg.get("call", "").to_ascii_uppercase();
         let unread = self.s.with_inbox(|ib| ib.unread(&me));
-        let state = if self.s.engine.is_none() {
+        let state = if let Some(m) = self.s.mail.modem() {
+            format!("{}{}", m.to_uppercase(), if self.s.transmitting { " TX" } else { "" })
+        } else if self.s.engine.is_none() {
             "STOPPED (/start)".to_string()
         } else if self.s.transmitting {
             "TX".to_string()
@@ -1015,6 +1277,10 @@ fn main() {
             }
         }
         t.s.poll();
+        t.s.schedule_poll(utc());
+        if std::mem::take(&mut t.s.restart) {
+            t.start();
+        }
         dispatch_radio::update_monitor(&t.s);
         if std::mem::take(&mut t.s.new_for_me) {
             print!("\x07"); // bell

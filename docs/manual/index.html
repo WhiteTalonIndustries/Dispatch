@@ -109,7 +109,7 @@ footer{padding:28px clamp(16px,4vw,56px);color:var(--soft)}
 <h1>Dispatch, your HF text station in one window</h1>
 <p>Dispatch works FT8, FT4, JS8, RTTY and CW, listens to shortwave, and sends messages in its own mode, also called Dispatch. It puts the reports it hears on a map. Click any part of the picture to see what it does.</p>
 <div id="tour"></div>
-<p class="quiet" style="color:#a3b0ba">This manual is for version 0.4.2. The pictures are of the real program, decoding practice signals made for this manual. The stations and messages in them are made up.</p>
+<p class="quiet" style="color:#a3b0ba">This manual is for version 0.5.0. The pictures are of the real program, decoding practice signals made for this manual. The stations and messages in them are made up.</p>
 </section>
 
 <section id="install" data-t="Install">
@@ -199,7 +199,7 @@ Dispatch.exe --console</pre></div>
 <h3>Sending and stopping</h3>
 <p>Type in the TX box and press <kbd>Enter</kbd> or <b>Send</b>. In RTTY and CW, <b>Halt TX</b> stops right away. In the other modes it stops after the frame being sent, which can take up to 13 seconds in FT8 and JS8, or 28 in Dispatch. To stop one of those at once, turn the radio off or pull its data cable.</p>
 <h3>Recording</h3>
-<p><b>⏺ Rec</b> saves the received audio as a WAV file in <code>~/.dispatch/recordings</code>. Press it again to stop.</p>
+<p><b>⏺ Rec</b> saves the received audio as a WAV file. Press it again to stop. Files go to <code>~/.dispatch/recordings</code>, or the <b>Recordings folder</b> you set in the Radio panel. If that folder can’t be used, for example because its drive isn’t connected, Dispatch records to the usual one and says so. To record at set times, see <a href="#schedule">the schedule</a>.</p>
 </section>
 
 <section id="modes" data-t="Choose a mode">
@@ -274,6 +274,10 @@ Dispatch.exe --console</pre></div>
 <p>SWL never transmits. Choose a broadcast band, step with <b>◀ ▶</b>, and pick the step size and AM, USB or LSB.</p>
 <figure><img src="img/swl.webp" width="2500" height="1240" alt="Listening to a broadcast on 49 metres" loading="lazy"></figure>
 <p>To hear it on the computer, open the Radio panel and choose your speakers in <b>SWL audio out → Play on</b>. Usually +10 to +20 dB of volume is right. The radio's own sound device can't be chosen, because its sound goes to the transmitter.</p>
+<h3 id="schedule">Record at set times</h3>
+<p>Dispatch can go to a broadcast by itself, record it, and then go back to the mode and frequency you were on. Press <b>⏰</b> next to Rec, then <b>Add a recording</b>.</p>
+<figure><img src="img/schedule.webp" width="1120" height="465" alt="The SWL schedule window with three recordings and the form to add one" loading="lazy"><figcaption>Times are UTC. Choose the days, or <b>once</b> for a single recording.</figcaption></figure>
+<ul><li><b>Dispatch must be running and the computer awake.</b> Turn off sleep for the night.</li><li>The radio needs working CAT. Without it Dispatch still records, but you must tune by hand. If the radio doesn't answer, Dispatch tries again every 15 seconds and records only once it is tuned.</li><li>A message being sent is finished first, for up to 5 minutes. A CQ on repeat is stopped.</li><li>Change the mode or the dial during a recording and your choice stands: the recording ends there.</li><li>Recordings go to the same folder as with Rec, with the time, frequency and name. An hour takes about 86 MB.</li></ul>
 </section>
 
 <section id="reports" data-t="Reports">
@@ -296,6 +300,33 @@ Dispatch.exe --console</pre></div>
 <figure><img src="img/messages.webp" width="2200" height="1440" alt="The Messages panel with new and held messages" loading="lazy"><figcaption>Two new messages, and one held for another station.</figcaption></figure>
 <div class="wrap"><table><tbody><tr><td><b>new</b>, <b>read</b></td><td>A message for you</td></tr><tr><td><b>held</b></td><td>Left with you for another station</td></tr><tr><td><b>delivered</b></td><td>A held message that has been passed on</td></tr></tbody></table></div>
 <p>Held JS8 messages go out when that station asks with <code>QUERY MSGS</code>, if <b>Answer queries</b> is on. Held Dispatch messages go out when that station is heard, if <b>Forward held Dispatch messages</b> is on. That starts a call, so you must be at the controls.</p>
+</section>
+
+<section id="winlink" data-t="Winlink e-mail">
+<h2>Winlink e-mail</h2>
+<p>Winlink carries e-mail for radio amateurs. Dispatch has its own Winlink mailbox: write, read and keep messages here, and exchange them over the Internet or by radio. You need a Winlink account, which is free, and its password. Your callsign is your address: <code>W3XYZ@winlink.org</code>.</p>
+<figure><img src="img/winlink.webp" width="1560" height="1080" alt="The Winlink window with the inbox and an open message" loading="lazy"><figcaption>The inbox. <b>Connect</b> shows how many messages wait to be sent.</figcaption></figure>
+<p>1. Press <b>Winlink</b> at the top, then <b>Password</b>, and enter your Winlink password. Tick <b>keep</b> to save it in a file only your user account can read.</p>
+<p>2. Press <b>New message</b>. Write to callsigns or e-mail addresses, with commas between them. Drop files on the window to attach them.</p>
+<p>3. Press <b>Put in outbox</b>. Nothing is sent yet.</p>
+<p>4. Choose <b>Internet</b>, <b>Radio (ARDOP)</b> or <b>Radio (Mercury)</b>, and press <b>Connect</b>. Dispatch sends the outbox and fetches new messages. <b>Log</b> shows what happened.</p>
+<div class="note warn"><b>Winlink hasn’t approved Dispatch yet.</b> Its real servers refuse Dispatch for now, whatever your password. Tick <b>test server</b> to try the mailbox. Use it only for tests: don’t count on mail sent there being delivered. A gateway on the radio may refuse Dispatch for the same reason.</div>
+<div class="note"><b>Winlink messages are not private.</b> Anyone can read them on the air, and amateur rules apply: no business, and no codes to hide the meaning. Open an attachment only if you expected it.</div>
+<h3 id="ardop">By radio, with ARDOP</h3>
+<p>ARDOP is an open radio modem that some Winlink gateways take. Many take only another one, VARA, which Dispatch doesn't have. ARDOP is built into Dispatch, and works with the radio, sound and keying you set in the Radio panel.</p>
+<figure><img src="img/winlink_radio.webp" width="1560" height="250" alt="Calling a gateway by ARDOP: station, frequency and width" loading="lazy"><figcaption>The station to call, the dial frequency in MHz, and the signal's width.</figcaption></figure>
+<p>1. Find a gateway that takes ARDOP on Winlink's list of gateways, with its frequency and width.</p>
+<p>2. Enter its callsign and the <b>dial</b> frequency. Lists often give the centre of the signal: the dial is 1.5 kHz lower.</p>
+<p>3. Choose a width the gateway takes. 500 Hz is a good start; wider is faster if the signal is strong.</p>
+<p>4. Press <b>Connect</b>. If your radio has no CAT, tune it to that frequency first.</p>
+<ul><li>Dispatch stops what it was receiving, makes the call, and then goes back to it.</li><li><b>If clear</b> makes Dispatch listen first, and not call while the frequency is in use. Untick it only if steady noise at your station keeps it from calling.</li><li>Your radio transmits and receives in turn, every few seconds, until the mail is exchanged. Stay at the controls. <b>Halt TX</b> stops at once and drops the contact.</li><li>Tick <b>direct</b> to call another station that isn't a gateway. Only messages addressed to that station alone are sent. Dispatch doesn't answer calls from others itself.</li><li>HF is slow. Above 20,000 bytes the message's size turns yellow.</li></ul>
+<div class="note">New in this version: ARDOP has exchanged mail with another ARDOP program, their sound joined directly, but it hasn't been tried on the air yet.</div>
+<h3 id="mercury">By radio, with Mercury</h3>
+<p><a href="https://github.com/Rhizomatica/mercury">Mercury</a> is a free HF modem by Rhizomatica. It is a separate program: Dispatch doesn't include it. Dispatch hands it the call and the messages.</p>
+<p>1. Install Mercury and set it up for your radio: its sound devices and its keying are its own settings, not Dispatch's.</p>
+<p>2. Start Mercury, and leave it running. Leave the last box in Dispatch empty if it runs on this computer.</p>
+<p>3. Enter the station and the frequency, choose the width, and press <b>Connect</b>.</p>
+<ul><li>Dispatch lets go of the radio during the call, and takes it back when Mercury has stopped transmitting.</li><li><b>Few Winlink gateways take Mercury calls</b>, and Winlink doesn't support it officially. Check with the gateway's operator first.</li><li><b>Halt TX</b> ends the call. Mercury may still send one short frame to say so.</li></ul>
 </section>
 
 <section id="map" data-t="Map">
@@ -421,12 +452,13 @@ Dispatch.exe --console</pre></div>
 <tr><td><b>Slot</b></td><td>The fixed time a transmission starts and ends in</td></tr>
 <tr><td><b>SNR</b></td><td>Signal strength compared with the noise</td></tr>
 <tr><td><b>TFR</b></td><td>Temporary flight restriction</td></tr>
+<tr><td><b>Winlink</b></td><td>Worldwide e-mail for radio amateurs</td></tr>
 <tr><td><b>VOX</b></td><td>The radio keys itself when it hears audio</td></tr></tbody></table></div>
 <h3>Credits and licences</h3>
 <p>Dispatch's application is free software under GPL-3.0-or-later, and its core is under MIT. The full list is in <code>THIRD-PARTY-LICENSES.txt</code> in the package.</p>
-<ul><li>Map tiles in the pictures: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, under the Open Database License</li><li>Built-in map: Natural Earth, public domain</li><li>GhostMaps: S2 Underground, CC BY-NC-SA 4.0</li><li>Flight restrictions: US Federal Aviation Administration</li></ul>
+<ul><li>Map tiles in the pictures: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, under the Open Database License</li><li>Built-in map: Natural Earth, public domain</li><li>GhostMaps: S2 Underground, CC BY-NC-SA 4.0</li><li>Winlink exchange: after wl2k-go by LA5NTA, MIT</li><li>ARDOP modem: from ardopb, a rebuild of ardopcf, by Rick Muething, John Wiseman, Peter LaRue and others, MIT</li><li>Flight restrictions: US Federal Aviation Administration</li></ul>
 </section>
-<footer>Dispatch 0.4.2 manual. It works without internet: keep the <code>manual</code> folder together.</footer>
+<footer>Dispatch 0.5.0 manual. It works without internet: keep the <code>manual</code> folder together.</footer>
 </main></div>
 <dialog id="zoom"><img alt=""><button>Close</button></dialog>
 <script>
@@ -505,9 +537,11 @@ const TOP=[
  [[266,2,117,18],'Dial frequency','Where the radio should be. Click it to type another, or to read the radio’s.'],
  [[391,2,61,18],'CAT tune','Sets the radio to the frequency and mode shown. It needs CAT to be set up.'],
  [[474,2,44,18],'Record','Saves what you hear as a WAV file.'],
- [[526,2,56,18],'Radio panel','Your callsign, radio, sound, automatic operation and TAK. <a href="#radio">Set it up</a>'],
- [[589,2,81,18],'Messages','Messages kept for you or held for others. It shows how many are new.'],
- [[678,2,33,18],'Map','Opens the <a href="#map">map</a> beside the list.'],
+ [[526,2,21,18],'SWL schedule','Records shortwave broadcasts at set times, then goes back to what you were doing. <a href="#schedule">How to</a>'],
+ [[555,2,56,18],'Radio panel','Your callsign, radio, sound, automatic operation and TAK. <a href="#radio">Set it up</a>'],
+ [[619,2,81,18],'Messages','Messages kept for you or held for others. It shows how many are new.'],
+ [[707,2,51,18],'Winlink','E-mail for radio amateurs, over the Internet or by radio. <a href="#winlink">Winlink e-mail</a>'],
+ [[766,2,33,18],'Map','Opens the <a href="#map">map</a> beside the list.'],
  [[836,4,86,15],'Receive level','Aim for about −30 dBFS of band noise. Green is good, red is too loud, and grey means no audio.'],
  [[930,2,60,18],'Slot and clock','How far the time slot has gone, whether it is even or odd, and the time in UTC.']];
 tour($('#tour'),[
@@ -550,7 +584,7 @@ tour($('#tour'),[
   [[629,68,403,18],'Search','Finds a callsign, word, city, grid or position.'],
   [[786,420,60,22],'A report','Yellow: a SITREP with status amber. Click it to read it. <a href="#map">All the colours</a>'],
   [[890,376,22,22],'You','The coral ring is your own grid.']]}]);
-tour($('#paneltour'),[{img:'panel',w:350,h:1070,alt:'The Radio panel',spots:[
+tour($('#paneltour'),[{img:'panel',w:350,h:1140,alt:'The Radio panel',spots:[
  [[16,49,162,40],'Callsign and grid','Type a 6-character grid, such as FM18LV, if you can. The map and reports are much more exact with it.'],
  [[16,143,212,18],'Radio model','Sets the keying, CAT protocol and rate for you.'],
  [[16,164,183,18],'Setting up the …','The cables, and the settings to make on the radio. They are also <a href="#rig">above on this page</a>.'],
@@ -562,10 +596,11 @@ tour($('#paneltour'),[{img:'panel',w:350,h:1070,alt:'The Radio panel',spots:[
  [[16,431,260,15],'TX level','How loud Dispatch sends to the radio. Set it so there is no ALC.'],
  [[16,452,240,15],'Waterfall range','A smaller number makes weak signals brighter.'],
  [[16,480,83,15],'SWL audio out','Plays what the radio hears on your speakers. You can have it in every mode. It is muted while you transmit.'],
- [[16,570,84,15],'My JS8 groups','Messages to these groups are marked as yours.'],
- [[16,610,225,15],'Saved messages','One on each line. {DX} becomes the station you clicked last.'],
- [[16,720,166,20],'Automatic operation','All off at first. Read <a href="#auto">what each one does</a> before you turn it on.'],
- [[16,957,71,20],'TAK map','Shares the map with ATAK. <a href="#tak">How to connect</a>']]}],true);
+ [[16,588,300,19],'Recordings folder','Where Rec and the SWL schedule save. Leave it empty for the usual folder. On a Mac, Choose... lets you pick one.'],
+ [[16,640,84,15],'My JS8 groups','Messages to these groups are marked as yours.'],
+ [[16,680,225,15],'Saved messages','One on each line. {DX} becomes the station you clicked last.'],
+ [[16,790,166,20],'Automatic operation','All off at first. Read <a href="#auto">what each one does</a> before you turn it on.'],
+ [[16,1027,71,20],'TAK map','Shares the map with ATAK. <a href="#tak">How to connect</a>']]}],true);
 
 // tabs
 $$('[data-tabs]').forEach(t=>{const p=$$(`[data-pane=${t.dataset.tabs}]`),b=$$('button',t);const go=i=>{b.forEach((x,j)=>x.setAttribute('aria-selected',i===j));p.forEach((x,j)=>x.hidden=i!==j)};b.forEach((x,i)=>x.onclick=()=>go(i));const u=navigator.userAgent;go(/Windows/.test(u)?1:/Linux/.test(u)&&!/Android/.test(u)?2:0)});
@@ -628,8 +663,8 @@ const CMDS=[
  [T,'/freq 7.0785','Set the dial; /freq preset goes back, and /freq read takes the radio’s'],[T,'/tune','Set the radio by CAT'],[T,'/cattest','Read the radio’s frequency'],[T,'/radio ft891','Choose your radio; /radio alone lists them'],[T,'/rig digirig-mobile','Keying: auto, digirig-mobile, digirig-lite, cat or vox'],[T,'/in NAME  /out NAME','Choose the sound devices'],[T,'/level -10','Transmit level, dBFS'],
  [T,'/call W3XYZ  /grid FM18LV','Your callsign and grid'],[T,'/groups @A,@B','Your JS8 groups'],[T,'/info TEXT','The text sent when someone asks INFO?'],
  [T,'/cq  /hb','Prepare a CQ, or a JS8 heartbeat'],[T,'/r 3  /rs 3','Answer line 3, or answer and send'],[T,'/tx 1500','Transmit frequency in Hz (the centre in RTTY)'],[T,'/even  /odd','FT8 period'],[T,'/repeat on','Repeat until halted'],[T,'/report 1','Start a report; /report alone lists them'],
- [T,'/wpm 20','CW speed'],[T,'/rev on','Reverse RTTY'],[T,'/up  /down 5','SWL: step the dial, in kHz'],[T,'/demod am','SWL: am, usb or lsb'],[T,'/listen DEVICE','Play the received audio; off stops it'],[T,'/vol 10','Its volume, dB'],[T,'/listenall on','Play it in every mode'],[T,'/rec','Start or stop recording'],
- [T,'/inbox  /read 2  /del 2','List, read or delete messages'],[T,'/clear','Clear the screen'],
+ [T,'/wpm 20','CW speed'],[T,'/rev on','Reverse RTTY'],[T,'/up  /down 5','SWL: step the dial, in kHz'],[T,'/demod am','SWL: am, usb or lsb'],[T,'/listen DEVICE','Play the received audio; off stops it'],[T,'/vol 10','Its volume, dB'],[T,'/listenall on','Play it in every mode'],[T,'/rec','Start or stop recording'],[T,'/recdir ~/Music/HF','Where recordings go; /recdir default goes back'],[T,'/sched','List the scheduled recordings; /sched help says more'],[T,'/sched add 23:30 00:00 9650 am daily NAME','Record at a set time (UTC), then go back'],[T,'/sched off 1  /sched del 1','Switch one off, or delete it; /sched on 1 switches it on'],[T,'/sched stop','End the recording going on, and go back'],
+ [T,'/inbox  /read 2  /del 2','List, read or delete messages'],[T,'/mail','Winlink inbox; also /mail out, sent or archive'],[T,'/mail read 1  /mail del 1','Read or delete a Winlink message'],[T,'/mail write TO | SUBJECT | TEXT','Put a Winlink message in the outbox'],[T,'/mail password PASSWORD','Your Winlink password, saved on this computer; - removes it'],[T,'/mail connect','Exchange Winlink mail over the Internet; /mail stop ends it'],[T,'/mail test on','Use Winlink’s test server, for tests only; off goes back'],[T,'/mail call W4ABC-10 7.1015','Call a gateway by radio; the number is the dial frequency'],[T,'/mail direct W4ABC 7.1015','Call a station that is not a gateway'],[T,'/mail ardop 500','Call by ARDOP, this wide (200, 500, 1000 or 2000 Hz); add check off to call without listening first'],[T,'/mail mercury 127.0.0.1:8300 500','Call through Mercury instead: where it runs, and how wide'],[T,'/clear','Clear the screen'],
  [T,'/auto on','Answer JS8 queries'],[T,'/hbnet on','Acknowledge heartbeats; needs /auto on too'],[T,'/answer on','Answer Dispatch calls'],[T,'/forward on','Forward held messages; be at the controls'],[T,'/seq on','FT8 auto-sequence; be at the controls'],[T,'/beacon 15','Beacon every 15 minutes, 0 is off; be at the controls'],
  [T,'/tak on','Send reports to TAK; also off, test and remove'],[T,'/tak 192.168.1.20:4242','Send to one device; /tak all sends to everyone'],[T,'/tak stations on','Send stations heard too'],[T,'/tak receive on','Take markers from TAK'],[T,'/tak list','Show them, nearest first'],
  [D,'devices','List sound devices and serial ports'],[D,'levels','Show the receive level each second'],[D,'tone','Transmit a steady tone to set the level'],[D,'radios ft891','How to set up a radio; without a name, list them'],[D,'bands','List the frequencies'],[D,'cat-test','Try every CAT rate and show the replies'],[D,'tune ft8 40m','Set the radio by CAT'],[D,'record DIR','Record 15 s slots as WAV files'],[D,'monitor ft8','Decode live, receive only: ft8, js8 or rtty'],[D,'modes decode ft8 FILE.wav','Decode recordings: ft8, js8, rtty or dispatch'],[D,'modes encode ft8 --text "CQ W3XYZ FM18" OUT.wav','Write a transmission to a WAV file'],[D,'listen --me W3XYZ','Show every Dispatch frame heard; add --answer to answer calls'],[D,'send --me W3XYZ --to N3GHI --text "HELLO"','Send a Dispatch message'],[D,'bulletin --me W3XYZ --text "HELLO ALL"','Send a Dispatch message to everyone'],[D,'sim --snr -14','Try a Dispatch link between two simulated stations; nothing is transmitted']];
@@ -637,6 +672,11 @@ const cmds=()=>{const q=$('#cf').value.toLowerCase();let p='';const r=CMDS.filte
 
 // problems
 const FAQ=[
+ ['A scheduled recording is missing','Dispatch must be running and the computer awake at that time. Times are UTC, not local, and so are the days. If the radio didn’t answer on CAT, nothing was recorded: the list of messages says so.'],
+ ['Winlink says Dispatch isn’t approved, or “Unknown client types”','Winlink’s real servers take only programs it has approved, and Dispatch isn’t one yet. Your account is fine. Tick <b>test server</b> in the Winlink window to test.'],
+ ['Winlink says the login failed','Press Password and enter it again. It is your Winlink account’s password, and capitals matter.'],
+ ['An ARDOP call gets no answer','Check that the gateway takes ARDOP, at that width and at this time of day. Check the dial frequency: 1.5 kHz below the centre. Try another gateway or band. If Dispatch says the frequency is busy, wait, or choose another.'],
+ ['Dispatch can’t reach Mercury','Start Mercury first and leave it running. It listens on port 8300, and takes one program at a time: close any other that uses it.'],
  ['RX is grey, or the waterfall stays black','Press Start. Then check that Audio in is the radio’s sound device. On a Mac, check System Settings → Privacy & Security → Microphone: without permission, a Mac app hears only silence. Turn the radio’s volume up if you use its speaker or headphone jack.'],
  ['I see signals but nothing decodes','First check the clock: <a href="#first">compare it here</a>. Then check that the radio is on the frequency shown, in USB or its data mode, and that the mode is right. If RX is red, turn the input down.'],
  ['DT is large for every station','Your clock is off by about that much. Turn on automatic time. On Windows, press Sync now in the date and time settings.'],

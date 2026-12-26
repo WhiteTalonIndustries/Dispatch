@@ -504,6 +504,22 @@ fn decoder(rx: mpsc::Receiver<SlotAudio>, sh: Arc<Mutex<Shared>>) {
     }
 }
 
+/// The waterfall and level meter for a radio used outside the engine.
+pub struct Meter(Spectrum);
+
+impl Default for Meter {
+    fn default() -> Meter {
+        Meter(Spectrum::new())
+    }
+}
+
+impl Meter {
+    /// A row and the level (dBFS) from the next `ROW_S` of audio.
+    pub fn row(&mut self, x: &[f64]) -> (Vec<f32>, f64) {
+        self.0.push(&x[..x.len().min(ROW_N)])
+    }
+}
+
 const ROW_N: usize = (ROW_S * FS as f64) as usize;
 /// Keep at most this many undrained rows (a minute), in case the GUI stalls.
 const MAX_ROWS: usize = 480;

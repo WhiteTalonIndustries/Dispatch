@@ -1,12 +1,14 @@
 Third-party software in the Dispatch binaries (dispatch-gui, dispatch-tui, dispatch-station)
 =====================================================================================
 
-Dispatch itself: dispatch-core and dispatch-cli are MIT; dispatch-app, dispatch-modes,
+Dispatch itself: dispatch-core and dispatch-cli are MIT; dispatch-app, dispatch-ardop, dispatch-modes,
 dispatch-radio and dispatch-gui are GPL-3.0-or-later (see LICENSE). dispatch-modes includes
 FT8 tables derived from ft8_lib (MIT, LICENSE-ft8_lib) and JS8 tables and the JSC word list
 from JS8Call (GPL-3.0).
 Report formats, coordinate conversion and TAK events derived from JS8-Tactical (S2 Underground,
-GPL-3.0). Callsign grid table from JS8-Tactical, built from FCC and US Census data (public domain).
+GPL-3.0). Winlink message exchange and compression follow wl2k-go (MIT, LICENSE-winlink). The
+ARDOP modem and link are the C core of ardopb, a rebuild of ardopcf (MIT, LICENSE-ardop), with changes. Mercury
+(Rhizomatica, GPL-3.0) is a separate program, not included. Callsign grid table from JS8-Tactical, built from FCC and US Census data (public domain).
 Map search and the choice of newest GhostMaps follow QuickSearch-TAK and GhostMaps-TAK (S2
 Underground, GPL-3.0). GhostMaps map files (CC BY-NC-SA 4.0) are downloaded by the user, not included.
 Flight restrictions and night light are ported from TFR-TAK and Illum-TAK (S2 Underground), used with

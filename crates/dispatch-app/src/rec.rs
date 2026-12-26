@@ -98,16 +98,42 @@ impl Recorder {
     }
 }
 
-/// A file name for a recording begun at UTC `t` on `dial_hz` in `mode`:
-/// `~/.dispatch/recordings/2026-12-11_014503Z_6070kHz_SWL-AM.wav`.
-pub fn default_path(t: f64, dial_hz: Option<u64>, mode: &str) -> PathBuf {
+/// Where recordings go unless the user chose another folder.
+pub fn usual_folder() -> PathBuf {
+    crate::session::conf_dir().join("recordings")
+}
+
+/// The folder a setting names: empty is the usual one, and `~/` is the home folder.
+pub fn folder(setting: &str) -> Result<PathBuf, String> {
+    let s = setting.trim();
+    if s.is_empty() {
+        return Ok(usual_folder());
+    }
+    let home = crate::session::conf_dir().parent().map(Path::to_path_buf).unwrap_or_default();
+    let p = match s.strip_prefix("~/").or_else(|| s.strip_prefix("~\\")) {
+        Some(rest) => home.join(rest),
+        None if s == "~" => home,
+        None => PathBuf::from(s),
+    };
+    if !p.is_absolute() {
+        return Err("give the whole path of the folder".into());
+    }
+    if p.exists() && !p.is_dir() {
+        return Err("that is a file, not a folder".into());
+    }
+    Ok(p)
+}
+
+/// A file in `dir` for a recording begun at UTC `t` on `dial_hz` in `mode`, such as
+/// `2026-12-11_014503Z_6070kHz_SWL-AM.wav`.
+pub fn path_in(dir: &Path, t: f64, dial_hz: Option<u64>, mode: &str) -> PathBuf {
     let (d, hms) = crate::session::utc_text(t);
     let f = match dial_hz {
         Some(h) if h % 1000 == 0 => format!("_{}kHz", h / 1000),
         Some(h) => format!("_{:.1}kHz", h as f64 / 1000.0),
         None => String::new(),
     };
-    crate::session::conf_dir().join("recordings").join(format!(
+    dir.join(format!(
         "{d}_{}Z{f}_{mode}.wav",
         hms.replace(':', "")
     ))
@@ -130,7 +156,21 @@ mod tests {
         assert_eq!(y.len(), FS);
         assert!((y[100] - x[100]).abs() < 1e-3);
         let _ = std::fs::remove_file(p);
-        let name = default_path(0.0, Some(6_070_000), "SWL-AM");
+        let name = path_in(&usual_folder(), 0.0, Some(6_070_000), "SWL-AM");
         assert!(name.ends_with("recordings/1970-01-01_000000Z_6070kHz_SWL-AM.wav"));
+    }
+
+    #[test]
+    fn the_folder_setting() {
+        assert_eq!(folder("  ").unwrap(), usual_folder());
+        let home = crate::session::conf_dir().parent().unwrap().to_path_buf();
+        assert_eq!(folder("~/Music/HF radio ").unwrap(), home.join("Music/HF radio"));
+        assert!(folder("Music").is_err());
+        let d = std::env::temp_dir();
+        assert_eq!(folder(d.to_str().unwrap()).unwrap(), d);
+        let f = d.join(format!("dispatch-recfile-{}", std::process::id()));
+        std::fs::write(&f, "x").unwrap();
+        assert!(folder(f.to_str().unwrap()).is_err());
+        let _ = std::fs::remove_file(f);
     }
 }

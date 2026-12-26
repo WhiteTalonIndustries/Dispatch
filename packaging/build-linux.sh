@@ -32,7 +32,7 @@ cp packaging/install-linux.sh "$OUT/install.sh"
 cp packaging/dispatch.desktop packaging/99-dispatch-digirig.rules packaging/icon/dispatch.svg "$OUT/"
 cp crates/dispatch-gui/data/icon.png "$OUT/dispatch.png"
 cp crates/dispatch-app/LICENSE "$OUT/LICENSE"
-cp LICENSE-MIT crates/dispatch-modes/LICENSE-ft8_lib packaging/THIRD-PARTY-LICENSES.txt "$OUT/"
+cp LICENSE-MIT crates/dispatch-modes/LICENSE-ft8_lib crates/dispatch-app/LICENSE-winlink crates/dispatch-ardop/LICENSE-ardop packaging/THIRD-PARTY-LICENSES.txt "$OUT/"
 [ -f ../SPEC.md ] && cp ../SPEC.md "$OUT/SPEC.md"
 tar -czf "$OUT/dispatch-$VER-source.tar.gz" --exclude target --exclude .cargo \
     Cargo.toml Cargo.lock LICENSE-MIT README.md crates docs packaging

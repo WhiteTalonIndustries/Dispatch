@@ -14,6 +14,7 @@ name = "dispatch-sim"
 path = "src/bin/dispatch-sim.rs"
 
 [dependencies]
+dispatch-ardop = { path = "../dispatch-ardop" }
 dispatch-core = { path = "../dispatch-core" }
 dispatch-modes = { path = "../dispatch-modes" }
 

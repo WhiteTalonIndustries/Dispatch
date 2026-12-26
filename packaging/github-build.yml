@@ -32,7 +32,7 @@ jobs:
           Copy-Item -Recurse docs/manual dist/$name/manual
           Copy-Item packaging/README-WINDOWS.txt, packaging/THIRD-PARTY-LICENSES.txt, LICENSE-MIT dist/$name/
           Copy-Item crates/dispatch-app/LICENSE dist/$name/LICENSE
-          Copy-Item crates/dispatch-modes/LICENSE-ft8_lib dist/$name/
+          Copy-Item crates/dispatch-modes/LICENSE-ft8_lib, crates/dispatch-app/LICENSE-winlink, crates/dispatch-ardop/LICENSE-ardop dist/$name/
           git archive --format=tar.gz -o dist/$name/dispatch-$ver-source.tar.gz HEAD
           Compress-Archive -Path dist/$name -DestinationPath dist/$name.zip
       - uses: actions/upload-artifact@v7

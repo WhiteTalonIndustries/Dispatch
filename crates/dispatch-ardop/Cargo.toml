@@ -1,0 +1,14 @@
+[package]
+name = "dispatch-ardop"
+description = "ARDOP, the open amateur digital protocol used by Winlink, for the Dispatch station"
+license = "GPL-3.0-or-later AND MIT"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[build-dependencies]
+cc = "1"
+
+[dev-dependencies]
+dispatch-core = { path = "../dispatch-core" }
+flate2 = "1"
