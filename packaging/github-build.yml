@@ -29,6 +29,7 @@ jobs:
           Copy-Item crates/dispatch-gui/target/release/dispatch-gui.exe dist/$name/Dispatch.exe
           Copy-Item crates/dispatch-radio/target/release/dispatch-station.exe dist/$name/
           Copy-Item packaging/README-TESTERS.md dist/$name/README.md
+          Copy-Item -Recurse docs/manual dist/$name/manual
           Copy-Item packaging/README-WINDOWS.txt, packaging/THIRD-PARTY-LICENSES.txt, LICENSE-MIT dist/$name/
           Copy-Item crates/dispatch-app/LICENSE dist/$name/LICENSE
           Copy-Item crates/dispatch-modes/LICENSE-ft8_lib dist/$name/

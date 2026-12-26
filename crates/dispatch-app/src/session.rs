@@ -949,7 +949,11 @@ impl Session {
         if let Some(sh) = &self.shared {
             sh.lock().unwrap().halt = true;
         }
-        self.status = "Halting after the current frame".into();
+        self.status = match self.mode() {
+            Mode::Rtty | Mode::Cw => "Transmission halted",
+            _ => "Halting after the current frame",
+        }
+        .into();
     }
 
     /// A decode was clicked: set up the reply (double click: send it too).

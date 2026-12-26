@@ -68,6 +68,7 @@ codesign --force --sign - "$OUT/bin/dispatch-tui" "$OUT/bin/dispatch-station"
 
 echo "== documents and source"
 cp packaging/README-TESTERS.md "$OUT/README.md"
+cp -R docs/manual "$OUT/manual"
 cp crates/dispatch-app/LICENSE "$OUT/LICENSE"
 cp LICENSE-MIT "$OUT/LICENSE-MIT"
 cp crates/dispatch-modes/LICENSE-ft8_lib "$OUT/LICENSE-ft8_lib"
@@ -75,7 +76,7 @@ cp packaging/THIRD-PARTY-LICENSES.txt "$OUT/"
 [ -f ../SPEC.md ] && cp ../SPEC.md "$OUT/SPEC.md"
 # GPL: the source goes with the binaries
 tar -czf "$OUT/dispatch-$VER-source.tar.gz" --exclude target --exclude .cargo \
-    Cargo.toml Cargo.lock LICENSE-MIT README.md crates packaging
+    Cargo.toml Cargo.lock LICENSE-MIT README.md crates docs packaging
 
 (cd "$DIST" && ditto -c -k --sequesterRsrc --keepParent "$NAME" "$NAME.zip")
 echo "== $DIST/$NAME.zip"

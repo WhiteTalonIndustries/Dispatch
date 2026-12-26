@@ -188,7 +188,7 @@ pub enum Event {
         text: String,
         even: bool,
     },
-    /// A transmission finished (or was halted between frames).
+    /// A transmission finished (or was halted).
     TxDone,
     Note(String),
     Error(String),
@@ -219,7 +219,8 @@ pub struct Heard {
 pub struct Shared {
     pub settings: Settings,
     pub tx: Option<TxRequest>,
-    /// Set by the GUI to stop transmitting (takes effect between frames) and clear `tx`.
+    /// Set by the GUI to stop transmitting and clear `tx`: at once in RTTY and CW, between frames
+    /// in the other modes.
     pub halt: bool,
     /// New waterfall rows (dB per bin, `WF_BINS` each), oldest first; the GUI drains them.
     pub rows: VecDeque<Vec<f32>>,
@@ -285,7 +286,7 @@ impl Engine {
         self.shared.clone()
     }
 
-    /// Stop and wait for the threads (at most one chunk, or the rest of a transmission).
+    /// Stop and wait for the threads (at most one chunk, or the rest of a frame being sent).
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
@@ -612,15 +613,20 @@ impl Air for Tap<'_> {
     }
 
     fn transmit(&mut self, t0: f64, x: &[f64]) {
+        self.transmit_until(t0, x, &|| false);
+    }
+
+    fn transmit_until(&mut self, t0: f64, x: &[f64], cut: &dyn Fn() -> bool) -> bool {
         if self.leaving() {
-            return;
+            return true;
         }
         self.sh.lock().unwrap().transmitting = true;
-        self.air.transmit(t0, x);
+        let was_cut = self.air.transmit_until(t0, x, cut);
         let now = self.air.now();
         let mut g = self.sh.lock().unwrap();
         g.transmitting = false;
         g.last_tx_t = now;
+        was_cut
     }
 
     fn idle_until(&mut self, t: f64) {
@@ -832,6 +838,19 @@ fn transmit(
     g.events.push(Event::TxDone);
 }
 
+/// Send a whole RTTY or CW text, which can take minutes: Halt TX (or stopping the radio) cuts it
+/// off. `halt` stays set, for the mode's loop to clear what is waiting.
+fn send_text(tap: &mut Tap, sh: &Arc<Mutex<Shared>>, stop: &AtomicBool, t0: f64, a: &[f64]) {
+    let cut = || stop.load(Ordering::Relaxed) || sh.lock().unwrap().halt;
+    let was_cut = tap.transmit_until(t0, a, &cut);
+    let mut g = sh.lock().unwrap();
+    if was_cut {
+        g.events
+            .push(Event::Note("stopped before the end of the text".into()));
+    }
+    g.events.push(Event::TxDone);
+}
+
 /// RTTY: continuous; `tx_hz` is the centre of the signal (mark 85 Hz above, space below) for
 /// receiving and sending alike.
 fn run_rtty(tap: &mut Tap, sh: &Arc<Mutex<Shared>>, stop: &AtomicBool) {
@@ -879,8 +898,7 @@ fn run_rtty(tap: &mut Tap, sh: &Arc<Mutex<Shared>>, stop: &AtomicBool) {
                 text: req.text.clone(),
                 auto: req.auto,
             });
-            tap.transmit(t0, &a);
-            sh.lock().unwrap().events.push(Event::TxDone);
+            send_text(tap, sh, stop, t0, &a);
             t = (tap.now() / ROW_S).ceil() * ROW_S;
             rx = rtty::Rx::new(p);
             continue;
@@ -944,8 +962,7 @@ fn run_cw(tap: &mut Tap, sh: &Arc<Mutex<Shared>>, stop: &AtomicBool) {
                 text: req.text.clone(),
                 auto: req.auto,
             });
-            tap.transmit(t0, &a);
-            sh.lock().unwrap().events.push(Event::TxDone);
+            send_text(tap, sh, stop, t0, &a);
             t = (tap.now() / ROW_S).ceil() * ROW_S;
             rx = cw::Rx::new(f);
             continue;
@@ -1478,6 +1495,102 @@ mod tests {
         sh.lock().unwrap().halt = true;
         wait_for(&sh, 60, |e| e.contains(&Event::TxDone));
         assert!(sh.lock().unwrap().tx.is_none());
+    }
+
+    /// A radio in real time that hears silence and can stop partway through sending.
+    struct RealTime {
+        t0: Instant,
+        /// Seconds sent, for each transmission.
+        sent: Arc<Mutex<Vec<f64>>>,
+    }
+
+    impl Air for RealTime {
+        fn now(&self) -> f64 {
+            self.t0.elapsed().as_secs_f64()
+        }
+        fn capture(&mut self, t0: f64, t1: f64) -> Vec<f64> {
+            self.idle_until(t1);
+            vec![0.0; ((t1 - t0) * FS as f64).round() as usize]
+        }
+        fn transmit(&mut self, t0: f64, x: &[f64]) {
+            self.transmit_until(t0, x, &|| false);
+        }
+        fn transmit_until(&mut self, t0: f64, x: &[f64], cut: &dyn Fn() -> bool) -> bool {
+            let end = t0 + x.len() as f64 / FS as f64;
+            let mut was_cut = false;
+            while self.now() < end && !was_cut {
+                std::thread::sleep(Duration::from_millis(5));
+                was_cut = cut();
+            }
+            self.sent.lock().unwrap().push(self.now() - t0);
+            was_cut
+        }
+        fn idle_until(&mut self, t: f64) {
+            std::thread::sleep(Duration::from_secs_f64((t - self.now()).max(0.0)));
+        }
+    }
+
+    #[test]
+    fn halt_cuts_off_rtty_and_cw() {
+        for mode in [Mode::Rtty, Mode::Cw] {
+            let sent = Arc::new(Mutex::new(Vec::new()));
+            let s2 = sent.clone();
+            let mut e = Engine::start(
+                move || {
+                    Ok(Box::new(RealTime {
+                        t0: Instant::now(),
+                        sent: s2,
+                    }) as Box<dyn Air>)
+                },
+                settings(mode, "K1ABC", true),
+            );
+            let sh = e.shared();
+            let req = |text: String| {
+                Some(TxRequest {
+                    text,
+                    ..Default::default()
+                })
+            };
+            let long = "THE QUICK BROWN FOX ".repeat(20); // over a minute in either mode
+            let sending = |sh: &Arc<Mutex<Shared>>| {
+                let t = Instant::now();
+                while !sh.lock().unwrap().transmitting {
+                    assert!(t.elapsed().as_secs() < 20, "{mode:?} never started");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                std::thread::sleep(Duration::from_millis(600));
+            };
+            sh.lock().unwrap().tx = req(long.clone());
+            sending(&sh);
+            // more waiting behind it: halting clears that too
+            {
+                let mut g = sh.lock().unwrap();
+                g.tx = req("SECOND".into());
+                g.queue.push_back(req("THIRD".into()).unwrap());
+                g.halt = true;
+            }
+            let ev = wait_for(&sh, 10, |e| e.contains(&Event::TxDone));
+            assert!(ev.iter().any(|e| matches!(e, Event::Note(_))), "{ev:?}");
+            let t = Instant::now();
+            while sh.lock().unwrap().halt {
+                assert!(t.elapsed().as_secs() < 10, "{mode:?}: halt not taken up");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(sh.lock().unwrap().tx.is_none());
+            assert!(sh.lock().unwrap().queue.is_empty());
+            assert_eq!(sent.lock().unwrap().len(), 1, "{mode:?}");
+            // the next text goes out whole
+            sh.lock().unwrap().tx = req("E".into());
+            let ev = wait_for(&sh, 20, |e| e.contains(&Event::TxDone));
+            assert!(!ev.iter().any(|e| matches!(e, Event::Note(_))), "{ev:?}");
+            // and stopping the radio cuts one off as well
+            sh.lock().unwrap().tx = req(long.clone());
+            sending(&sh);
+            e.stop();
+            let sent = sent.lock().unwrap();
+            assert_eq!(sent.len(), 3, "{mode:?}");
+            assert!(sent[0] < 10.0 && sent[2] < 10.0, "{mode:?}: {sent:?}");
+        }
     }
 
     #[test]

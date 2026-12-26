@@ -27,6 +27,7 @@ strip "$OUT"/bin/* || true
 for b in "$OUT"/bin/*; do python3 packaging/glibc-weak.py "$b" GLIBC_2.39 >/dev/null || true; done
 
 cp packaging/README-TESTERS.md "$OUT/README.md"
+cp -R docs/manual "$OUT/manual"
 cp packaging/install-linux.sh "$OUT/install.sh"
 cp packaging/dispatch.desktop packaging/99-dispatch-digirig.rules packaging/icon/dispatch.svg "$OUT/"
 cp crates/dispatch-gui/data/icon.png "$OUT/dispatch.png"
@@ -34,6 +35,6 @@ cp crates/dispatch-app/LICENSE "$OUT/LICENSE"
 cp LICENSE-MIT crates/dispatch-modes/LICENSE-ft8_lib packaging/THIRD-PARTY-LICENSES.txt "$OUT/"
 [ -f ../SPEC.md ] && cp ../SPEC.md "$OUT/SPEC.md"
 tar -czf "$OUT/dispatch-$VER-source.tar.gz" --exclude target --exclude .cargo \
-    Cargo.toml Cargo.lock LICENSE-MIT README.md crates packaging
+    Cargo.toml Cargo.lock LICENSE-MIT README.md crates docs packaging
 (cd "$ROOT/dist" && tar -czf "$NAME.tar.gz" "$NAME")
 ls -l "$ROOT/dist/$NAME.tar.gz"

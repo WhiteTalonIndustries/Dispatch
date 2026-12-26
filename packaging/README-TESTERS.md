@@ -14,6 +14,7 @@ page). Transmitting needs an amateur licence; you are the control operator.
 | `Dispatch.app` (macOS) / `bin/dispatch-gui` (Linux) | the window: waterfall, FT8, JS8, RTTY and Dispatch |
 | `dispatch-tui` | the same station in a terminal (macOS, Linux); the map is only in the window |
 | `dispatch-station` | command-line tools: `devices`, `levels`, `radios`, `tune`, `tone`, `record`, ... |
+| `manual/index.html` | the illustrated manual: open it in a web browser (keep the `manual` folder together; no internet needed) |
 | `README.md`, licences, `SPEC.md`, source | |
 
 The window and the terminal version share settings (`~/.dispatch/gui.conf`), the log of

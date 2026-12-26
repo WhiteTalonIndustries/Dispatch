@@ -10,6 +10,10 @@ Running it
   "Run anyway". dispatch-station.exe is the command-line tool (run it from a Command Prompt
   or PowerShell; "dispatch-station --help" lists its commands).
 
+The manual
+  Open manual\index.html in a web browser, after unzipping. It has pictures of every mode
+  and works without the internet.
+
 If it doesn't start, or closes by itself
   Dispatch writes what happened to %USERPROFILE%\.dispatch\crash.log: please send that
   file. It uses Direct3D 12 for its window (falling back to OpenGL). To try another

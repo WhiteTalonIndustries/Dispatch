@@ -197,7 +197,7 @@ Dispatch.exe --console</pre></div>
 <ul class="key"><li><i style="background:#78dc78"></i>Green: a CQ, or for everyone</li><li><i style="background:#ffd25a"></i>Yellow with ◀: for you or your groups</li><li><i style="background:#ff6e5b"></i>Coral: what you sent</li><li><i style="background:#8a8a8a"></i>Grey: between others, and notes (<code>--</code>)</li><li><i style="background:#e02020"></i>Red (<code>!!</code>): something went wrong</li></ul>
 <p><b>Click</b> a line to prepare a reply. <b>Double-click</b> to prepare and send it in FT8, FT4 and JS8. Right-click to copy a line. <b>For you</b> keeps the last hour's messages to you in view, up to four.</p>
 <h3>Sending and stopping</h3>
-<p>Type in the TX box and press <kbd>Enter</kbd> or <b>Send</b>. <b>Halt TX</b> stops after the frame being sent, which can take up to 13 seconds in FT8 and JS8, or 28 in Dispatch. <b>In RTTY and CW it stops only after the whole text has gone out</b>, so keep those texts short. To stop at once, turn the radio off or pull its data cable.</p>
+<p>Type in the TX box and press <kbd>Enter</kbd> or <b>Send</b>. In RTTY and CW, <b>Halt TX</b> stops right away. In the other modes it stops after the frame being sent, which can take up to 13 seconds in FT8 and JS8, or 28 in Dispatch. To stop one of those at once, turn the radio off or pull its data cable.</p>
 <h3>Recording</h3>
 <p><b>⏺ Rec</b> saves the received audio as a WAV file in <code>~/.dispatch/recordings</code>. Press it again to stop.</p>
 </section>
@@ -520,7 +520,7 @@ tour($('#tour'),[
   [[500,672,26,18],'CQ','Prepares a general call with your callsign and grid.'],
   [[534,672,70,18],'Saved messages','Texts you use often. Edit them in the Radio panel.'],
   [[612,672,37,18],'Send','Sends the TX box in the next slot that is yours. <kbd>Enter</kbd> does the same.'],
-  [[657,672,50,18],'Halt TX','Stops after the frame being sent. In RTTY and CW, that is the whole text.'],
+  [[657,672,50,18],'Halt TX','Stops after the frame being sent. In RTTY and CW, it stops right away.'],
   [[8,694,252,18],'Even, Odd and Repeat','Which period you send in. Replying sets it for you. Repeat sends in each of your periods until you halt, which is useful for CQ.'],
   [[281,696,116,15],'TX offset','Your audio frequency. Clicking the waterfall sets it too.'],
   [[538,696,120,15],'Status','What Dispatch is doing now, and why if it can’t do what you asked.']]},
@@ -624,7 +624,7 @@ $('#cmp input').oninput=e=>$('#cmp').style.setProperty('--x',e.target.value+'%')
 // commands
 const T='dispatch-tui',D='dispatch-station';
 const CMDS=[
- [T,'/ft8 /ft4 /js8 /rtty /cw /dispatch /swl','Choose the mode'],[T,'/band 40m','Choose the band; /band alone lists them'],[T,'/start  /stop','Start or stop the radio'],[T,'/halt','Stop after this frame, or after the whole text in RTTY and CW (Ctrl-X)'],[T,'/quit','Close (Ctrl-C)'],
+ [T,'/ft8 /ft4 /js8 /rtty /cw /dispatch /swl','Choose the mode'],[T,'/band 40m','Choose the band; /band alone lists them'],[T,'/start  /stop','Start or stop the radio'],[T,'/halt','Stop after this frame, or right away in RTTY and CW (Ctrl-X)'],[T,'/quit','Close (Ctrl-C)'],
  [T,'/freq 7.0785','Set the dial; /freq preset goes back, and /freq read takes the radio’s'],[T,'/tune','Set the radio by CAT'],[T,'/cattest','Read the radio’s frequency'],[T,'/radio ft891','Choose your radio; /radio alone lists them'],[T,'/rig digirig-mobile','Keying: auto, digirig-mobile, digirig-lite, cat or vox'],[T,'/in NAME  /out NAME','Choose the sound devices'],[T,'/level -10','Transmit level, dBFS'],
  [T,'/call W3XYZ  /grid FM18LV','Your callsign and grid'],[T,'/groups @A,@B','Your JS8 groups'],[T,'/info TEXT','The text sent when someone asks INFO?'],
  [T,'/cq  /hb','Prepare a CQ, or a JS8 heartbeat'],[T,'/r 3  /rs 3','Answer line 3, or answer and send'],[T,'/tx 1500','Transmit frequency in Hz (the centre in RTTY)'],[T,'/even  /odd','FT8 period'],[T,'/repeat on','Repeat until halted'],[T,'/report 1','Start a report; /report alone lists them'],

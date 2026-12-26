@@ -22,6 +22,15 @@ pub trait Air {
     /// Transmit 12 kHz audio (unit amplitude) starting at UTC t0, keying PTT around it; returns
     /// when the transmission has ended. Starts at once if t0 has already passed.
     fn transmit(&mut self, t0: f64, x: &[f64]);
+    /// Like `transmit`, but stops soon after `cut` turns true; returns whether it was cut short.
+    /// A radio that can't stop partway (the simulator) only looks at `cut` before it starts.
+    fn transmit_until(&mut self, t0: f64, x: &[f64], cut: &dyn Fn() -> bool) -> bool {
+        if cut() {
+            return true;
+        }
+        self.transmit(t0, x);
+        false
+    }
     /// Wait until UTC t.
     fn idle_until(&mut self, t: f64);
 }
@@ -36,6 +45,9 @@ impl<T: Air + ?Sized> Air for &mut T {
     }
     fn transmit(&mut self, t0: f64, x: &[f64]) {
         (**self).transmit(t0, x)
+    }
+    fn transmit_until(&mut self, t0: f64, x: &[f64], cut: &dyn Fn() -> bool) -> bool {
+        (**self).transmit_until(t0, x, cut)
     }
     fn idle_until(&mut self, t: f64) {
         (**self).idle_until(t)

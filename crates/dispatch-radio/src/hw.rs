@@ -25,6 +25,7 @@ const RING_S: usize = 320; // longer than the longest `record` window (300 s)
 const MARGIN: i64 = 128; // 48 kHz samples of margin around a window for the decimator
 const PTT_LEAD_S: f64 = 0.2;
 const PTT_TAIL_S: f64 = 0.1;
+const CUT_FADE_N: usize = 240; // 5 ms at 48 kHz: a halted transmission fades, without a click
 
 /// Playing the received audio on the listening device: on or off, and its gain.
 pub struct Monitor {
@@ -93,6 +94,20 @@ fn sleep_until(t: f64) {
     }
 }
 
+/// Wait until UTC `t`, or until `cut` turns true (looked at every 10 ms); true if `t` was reached.
+fn sleep_unless(t: f64, cut: &dyn Fn() -> bool) -> bool {
+    loop {
+        if cut() {
+            return false;
+        }
+        let d = t - utc();
+        if d <= 0.0 {
+            return true;
+        }
+        std::thread::sleep(Duration::from_secs_f64(d.min(0.01)));
+    }
+}
+
 /// UTC of sample 0 of a stream, smoothed.
 #[derive(Default)]
 struct Clock {
@@ -131,6 +146,32 @@ struct OutState {
     queue: Vec<(u64, Arc<Vec<f32>>)>, // (start sample index, 48 kHz samples)
     count: u64,
     clock: Clock,
+}
+
+impl OutState {
+    /// Cut the transmission that starts at sample `start` short, fading out from the next sample
+    /// to be played. Returns the sample index where it now ends (`start`: nothing was played).
+    fn cut(&mut self, start: u64) -> u64 {
+        let count = self.count;
+        let mut end = count.max(start);
+        self.queue.retain_mut(|(s, x)| {
+            if *s != start {
+                return true;
+            }
+            if count <= start {
+                return false;
+            }
+            let from = ((count - start) as usize).min(x.len());
+            let x = Arc::make_mut(x);
+            x.truncate(from + CUT_FADE_N);
+            for (i, v) in x[from..].iter_mut().enumerate() {
+                *v *= 1.0 - (i + 1) as f32 / CUT_FADE_N as f32;
+            }
+            end = start + x.len() as u64;
+            true
+        });
+        end
+    }
 }
 
 fn device_name(d: &cpal::Device) -> String {
@@ -525,6 +566,10 @@ impl Air for HwAir {
     }
 
     fn transmit(&mut self, t0: f64, x: &[f64]) {
+        self.transmit_until(t0, x, &|| false);
+    }
+
+    fn transmit_until(&mut self, t0: f64, x: &[f64], cut: &dyn Fn() -> bool) -> bool {
         let up: Vec<f32> = interpolate4(x)
             .into_iter()
             .map(|v| v as f32 * self.tx_gain)
@@ -551,13 +596,75 @@ impl Air for HwAir {
             .clock
             .time_of(start)
             .unwrap_or(t0);
-        sleep_until(ts - PTT_LEAD_S);
+        if !sleep_unless(ts - PTT_LEAD_S, cut) {
+            self.output.lock().unwrap().cut(start);
+            return true; // before keying
+        }
         self.key(true);
-        sleep_until(ts + n as f64 / RATE as f64 + PTT_TAIL_S);
+        let done = sleep_unless(ts + n as f64 / RATE as f64, cut);
+        if !done {
+            let end = {
+                let mut s = self.output.lock().unwrap();
+                let end = s.cut(start);
+                s.clock.time_of(end)
+            };
+            // (never later than the whole transmission would have ended)
+            sleep_until(end.unwrap_or(0.0).min(ts + n as f64 / RATE as f64));
+        }
+        sleep_until(utc() + PTT_TAIL_S);
         self.key(false);
+        !done
     }
 
     fn idle_until(&mut self, t: f64) {
         sleep_until(t);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn out(count: u64) -> OutState {
+        OutState {
+            queue: vec![(1000, Arc::new(vec![1.0; 48_000]))],
+            count,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn cutting_fades_out_at_once() {
+        let mut s = out(11_000);
+        assert_eq!(s.cut(1000), 11_000 + CUT_FADE_N as u64);
+        let x = &s.queue[0].1;
+        assert_eq!(x.len(), 10_000 + CUT_FADE_N);
+        assert_eq!(x[9_999], 1.0); // played already
+        assert!(x[10_000..].windows(2).all(|w| w[1] < w[0]));
+        assert!(x[x.len() - 1].abs() < 1e-6);
+    }
+
+    #[test]
+    fn cutting_before_the_start_or_near_the_end() {
+        // not started: nothing is left to play
+        let mut s = out(500);
+        assert_eq!(s.cut(1000), 1000);
+        assert!(s.queue.is_empty());
+        // fewer samples left than the fade: it ends where it would have
+        let mut s = out(48_990);
+        assert_eq!(s.cut(1000), 49_000);
+        assert_eq!(s.queue[0].1.len(), 48_000);
+        // another transmission is left alone
+        let mut s = out(11_000);
+        s.cut(7);
+        assert_eq!(s.queue[0].1.len(), 48_000);
+    }
+
+    #[test]
+    fn waiting_stops_when_cut() {
+        assert!(sleep_unless(utc() + 0.03, &|| false));
+        let t = utc();
+        assert!(!sleep_unless(t + 60.0, &|| utc() > t + 0.05));
+        assert!(utc() - t < 10.0);
     }
 }

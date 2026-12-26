@@ -49,11 +49,12 @@ if command -v x86_64-w64-mingw32-objdump >/dev/null; then
 fi
 
 cp packaging/README-TESTERS.md "$OUT/README.md"
+cp -R docs/manual "$OUT/manual"
 cp packaging/README-WINDOWS.txt "$OUT/"
 cp crates/dispatch-app/LICENSE "$OUT/LICENSE"
 cp LICENSE-MIT crates/dispatch-modes/LICENSE-ft8_lib packaging/THIRD-PARTY-LICENSES.txt "$OUT/"
 [ -f ../SPEC.md ] && cp ../SPEC.md "$OUT/SPEC.md"
 tar -czf "$OUT/dispatch-$VER-source.tar.gz" --exclude target --exclude .cargo \
-    Cargo.toml Cargo.lock LICENSE-MIT README.md crates packaging
+    Cargo.toml Cargo.lock LICENSE-MIT README.md crates docs packaging
 (cd "$ROOT/dist" && zip -qr "$NAME.zip" "$NAME")
 ls -l "$ROOT/dist/$NAME.zip"
