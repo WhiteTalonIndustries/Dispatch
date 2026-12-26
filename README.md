@@ -52,7 +52,9 @@ On the air: `crates/dispatch-radio/README.md`.
 
 ## Manual
 
-`docs/manual/index.html` is the manual for operators: open it in a browser. It works without a network.
+**[Read the manual online](https://whitetalonindustries.github.io/Dispatch/manual/)**. It covers the newest code on main, which can
+be ahead of the latest release. Each package has its own copy in the `manual` folder: open
+`manual/index.html` in a browser, no network needed. The source is in `docs/manual`.
 
 ## Reports on a TAK map
 
