@@ -96,6 +96,22 @@ click a mark to read it and address the station.
 - **Search** (the box above the map) finds a callsign, a word in a report or map layer, a city, or a
   position given as a Maidenhead grid, MGRS or lat,lon.
 
+### OpenStreetMap
+
+Tick "OpenStreetMap" above the map for streets, towns and terrain names down to single houses. It is
+off to begin with, and the built-in map still shows wherever a tile is missing.
+
+- "Dark", next to it, shows the same map in dark colours, made by Dispatch.
+- It uses the internet while the map is open, through the system's `curl`. The server sees which area
+  you look at, and your internet address.
+- Tiles seen are kept in `~/.dispatch/osm` (up to about 300 MB) and also show without a network. There
+  is no button to save an area for later: the rules of OpenStreetMap's donated servers
+  (operations.osmfoundation.org/policies/tiles) don't allow it, nor asking ahead. For full offline use,
+  run a tile server of your own and put its address in `~/.dispatch/osm/server.txt`, such as
+  `http://192.168.1.5/tiles/{z}/{x}/{y}.png`, then untick and tick the box.
+- Map data © OpenStreetMap contributors, under the Open Database License
+  (openstreetmap.org/copyright).
+
 ### Map layers
 
 "Layers" adds KMZ and KML files on top of the base map. Drop a file on the window, or press the

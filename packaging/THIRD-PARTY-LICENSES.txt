@@ -12,7 +12,8 @@ Underground, GPL-3.0). GhostMaps map files (CC BY-NC-SA 4.0) are downloaded by t
 Flight restrictions and night light are ported from TFR-TAK and Illum-TAK (S2 Underground), used with
 the author's permission. TFR data from the FAA. Sun and moon formulas from Jean Meeus, "Astronomical
 Algorithms"; light model from U.S. Naval Observatory Circular 171 (public domain).
-Base map from Natural Earth (public domain).
+Base map from Natural Earth (public domain). OpenStreetMap tiles (map data (c) OpenStreetMap
+contributors, ODbL) are downloaded if the user switches them on, not included.
 
 Rust crates compiled into the binaries for macOS and Linux, with their licences:
 

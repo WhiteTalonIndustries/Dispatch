@@ -80,6 +80,8 @@ Dispatch's signal is 1000-1500 Hz above the dial (7.0850-7.0855 MHz).
 network. Drag to move, scroll to zoom, click a mark to read it. The box above the map finds a
 callsign, word, city, grid, MGRS or lat,lon.
 
+- **OpenStreetMap**: streets and towns under everything else. Off until you tick it; then it uses the
+  internet while the map is open, and OpenStreetMap's server sees which area you look at.
 - **Layers**: drop a KMZ or KML file on the window, or press "Show maps to download" for
   S2 Underground's GhostMaps (not for commercial use).
 - **TFRs...**: the FAA's flight restrictions (US). Off until you tick "Get TFRs from the FAA"; then it

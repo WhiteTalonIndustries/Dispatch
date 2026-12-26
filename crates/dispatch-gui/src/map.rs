@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The map: reports and stations heard, over a built-in base map (coastlines, lakes, borders,
 //! states and cities from Natural Earth, public domain) and the operator's map layers. Drawing it
-//! never uses the network.
+//! uses the network only if OpenStreetMap is switched on (`osm`).
 
 use crate::kml::Path;
 use crate::layers::Layers;
 use crate::night::NightView;
+use crate::osm::Osm;
 use crate::search::{feature_uid, search, Hit, MOST};
 use crate::tfrs::Tfrs;
 use dispatch_app::geo::{distance_bearing, precision_text, to_maidenhead, LatLon, Place};
@@ -27,6 +28,8 @@ const LICENCE: Color32 = Color32::from_rgb(140, 140, 150);
 const EARTH_M: f64 = 40_075_017.0;
 /// Pixels per world width: the whole world in a small panel, to a few km across.
 const SCALE: std::ops::RangeInclusive<f64> = 250.0..=4_000_000.0;
+/// With OpenStreetMap there is more to see: down to single houses.
+const STREETS: f64 = 100_000_000.0;
 const MAX_LAT: f64 = 85.0;
 
 /// A point on the Web Mercator world: x and y from 0 to 1, y down.
@@ -144,19 +147,17 @@ struct Group<'a> {
 /// Group marks that would overlap. The most important comes first: reports, then stations, then
 /// licence addresses; newest first.
 fn group<'a>(marks: impl Iterator<Item = &'a Mark>, v: &View) -> Vec<Group<'a>> {
-    const CELL: f32 = 14.0;
+    const CELL: f64 = 14.0;
     let mut cells: BTreeMap<(i32, i32), Group> = BTreeMap::new();
     for m in marks {
-        let pos = v.screen(v.nearest(project(m.place.at)));
+        let w = v.nearest(project(m.place.at));
+        let pos = v.screen(w);
         if !v.rect.expand(20.0).contains(pos) {
             continue;
         }
         // cells fixed to the world, so groups don't change while the map is dragged
-        let o = v.screen([0.0, 0.0]);
-        let key = (
-            ((pos.x - o.x) / CELL).floor() as i32,
-            ((pos.y - o.y) / CELL).floor() as i32,
-        );
+        let cell = |w: f64| (w * v.scale / CELL).floor() as i32;
+        let key = (cell(w[0]), cell(w[1]));
         cells
             .entry(key)
             .or_insert_with(|| Group {
@@ -194,6 +195,7 @@ pub struct MapView {
     /// The marks and layer items chosen, by uid.
     chosen: Vec<String>,
     layers: Layers,
+    osm: Osm,
     tfrs: Tfrs,
     tfr: bool,
     /// A TFR to go to, from an alert.
@@ -221,6 +223,7 @@ impl MapView {
             grid: true,
             chosen: Vec::new(),
             layers: Layers::new(dir.join("layers")),
+            osm: Osm::new(dir.join("osm")),
             tfrs: Tfrs::new(dir.join("tfr")),
             tfr: true,
             go: None,
@@ -316,6 +319,27 @@ impl MapView {
                     .on_hover_text("Flight restrictions, from the FAA. Dim: not active now");
             }
             ui.checkbox(&mut self.grid, "Grid");
+            let mut osm = self.osm.is_on();
+            if ui
+                .checkbox(&mut osm, "OpenStreetMap")
+                .on_hover_text(
+                    "Streets and places from OpenStreetMap under everything else. Uses the \
+                     internet while the map is open, so its server sees which area you look at. \
+                     Without it, the built-in map needs no network.",
+                )
+                .changed()
+            {
+                self.osm.switch(osm);
+            }
+            let mut dark = self.osm.is_dark();
+            if osm
+                && ui
+                    .checkbox(&mut dark, "Dark")
+                    .on_hover_text("OpenStreetMap in dark colours")
+                    .changed()
+            {
+                self.osm.set_dark(dark);
+            }
             fit = ui
                 .button("Fit")
                 .on_hover_text("Show every mark and your station")
@@ -382,10 +406,19 @@ impl MapView {
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, SEA);
         self.base(&p, &v);
-        if self.grid {
-            grid_lines(&p, &v);
+        let mut problem = None;
+        if self.osm.is_on() {
+            // the built-in map shows wherever there is no tile
+            self.city_names(&p, &v);
+            problem = self.osm.draw(&p, v.scale, v.edges(), |w| v.screen(w));
         }
-        self.city_names(&p, &v);
+        if self.grid {
+            let dark = !self.osm.is_on() || self.osm.is_dark();
+            grid_lines(&p, &v, self.osm.is_on(), dark);
+        }
+        if !self.osm.is_on() {
+            self.city_names(&p, &v);
+        }
         self.draw_layers(&p, &v);
         for m in &chosen {
             // how far off the position may be
@@ -431,7 +464,8 @@ impl MapView {
         }
         if let Some(pos) = resp.hover_pos() {
             let at = unproject(v.world(pos));
-            let mut s = format!("{}  {:.2}, {:.2}", to_maidenhead(at, 6), at.lat, at.lon);
+            let n = if self.scale > 1e6 { 4 } else { 2 };
+            let mut s = format!("{}  {:.n$}, {:.n$}", to_maidenhead(at, 6), at.lat, at.lon);
             if let Some(h) = home {
                 let (km, deg) = distance_bearing(h, at);
                 s += &format!("  {km:.0} km at {deg:.0}°");
@@ -443,6 +477,14 @@ impl MapView {
                 || !self.items_at(pos, &v).is_empty()
             {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+        }
+        if self.osm.is_on() {
+            credit(ui, rect);
+            if let Some(e) = problem {
+                let at = rect.left_top() + egui::vec2(6.0, 6.0);
+                let s = format!("OpenStreetMap: {e}");
+                boxed(&p, at, Align2::LEFT_TOP, s, 11.0, HOME);
             }
         }
         to
@@ -460,7 +502,12 @@ impl MapView {
                 k *= 2.0;
             }
             // keep the place under the pointer where it is
-            let new = (self.scale * k).clamp(*SCALE.start(), *SCALE.end());
+            let most = if self.osm.is_on() {
+                STREETS
+            } else {
+                *SCALE.end()
+            };
+            let new = (self.scale * k).clamp(*SCALE.start(), most);
             let off = pos - rect.center();
             self.center[0] += off.x as f64 * (1.0 / self.scale - 1.0 / new);
             self.center[1] += off.y as f64 * (1.0 / self.scale - 1.0 / new);
@@ -835,6 +882,29 @@ fn outlines_at<'a>(
 }
 
 /// Text on a dark box, readable over the map.
+/// OpenStreetMap's licence asks for this, always in sight.
+fn credit(ui: &mut egui::Ui, map: Rect) {
+    let r = Rect::from_min_max(map.right_bottom() - egui::vec2(260.0, 18.0), map.max);
+    let mut ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(r.intersect(map))
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    egui::Frame::new()
+        .fill(Color32::from_black_alpha(170))
+        .inner_margin(egui::Margin::symmetric(4, 1))
+        .show(&mut ui, |ui| {
+            let mut link = |s: &str, url: &str| {
+                ui.hyperlink_to(RichText::new(s).size(10.0), url);
+            };
+            link("Fix the map", "https://www.openstreetmap.org/fixthemap");
+            link(
+                "© OpenStreetMap contributors",
+                "https://www.openstreetmap.org/copyright",
+            );
+        });
+}
+
 fn boxed(p: &egui::Painter, at: Pos2, a: Align2, s: String, size: f32, col: Color32) {
     let g = p.layout_no_wrap(s, FontId::proportional(size), col);
     let r = a.anchor_size(at, g.size());
@@ -843,14 +913,19 @@ fn boxed(p: &egui::Painter, at: Pos2, a: Align2, s: String, size: f32, col: Colo
 }
 
 /// Maidenhead fields (20 x 10 degrees), and squares (2 x 1) when there is room, with names.
-fn grid_lines(p: &egui::Painter, v: &View) {
+fn grid_lines(p: &egui::Painter, v: &View, on_tiles: bool, dark: bool) {
     let square = 2.0 / 360.0 * v.scale > 38.0;
     let (dlon, dlat, chars) = if square {
         (2.0, 1.0, 4)
     } else {
         (20.0, 10.0, 2)
     };
-    let line = Stroke::new(1.0, Color32::from_rgb(34, 44, 58));
+    let line = if on_tiles && dark {
+        Color32::from_rgb(85, 105, 130)
+    } else {
+        Color32::from_rgb(34, 44, 58)
+    };
+    let line = Stroke::new(1.0, line);
     let [w, n, e, s] = v.edges();
     let (x0, x1) = (
         ((w - 0.5) * 360.0 / dlon).floor() as i32,
@@ -881,10 +956,15 @@ fn grid_lines(p: &egui::Painter, v: &View) {
                 lat: (j as f64 + 0.5) * dlat,
                 lon: ((i as f64 + 0.5) * dlon + 180.0).rem_euclid(360.0) - 180.0,
             };
+            let name = to_maidenhead(mid, chars);
+            if on_tiles {
+                boxed(p, corner, Align2::LEFT_TOP, name, 10.0, Color32::LIGHT_GRAY);
+                continue;
+            }
             p.text(
                 corner,
                 Align2::LEFT_TOP,
-                to_maidenhead(mid, chars),
+                name,
                 FontId::monospace(9.0),
                 Color32::from_rgb(70, 88, 110),
             );

@@ -21,6 +21,7 @@ mod kml;
 mod layers;
 mod map;
 mod night;
+mod osm;
 mod search;
 mod tfrs;
 mod waterfall;
