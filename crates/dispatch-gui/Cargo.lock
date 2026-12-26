@@ -844,7 +844,7 @@ checksum = "bd0c93bb4b0c6d9b77f4435b0ae98c24d17f1c45b2ff844c6151a07256ca923b"
 
 [[package]]
 name = "dispatch-app"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "dispatch-core",
  "dispatch-modes",
@@ -852,11 +852,11 @@ dependencies = [
 
 [[package]]
 name = "dispatch-core"
-version = "0.4.0"
+version = "0.4.1"
 
 [[package]]
 name = "dispatch-gui"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "dispatch-app",
  "dispatch-core",
@@ -870,14 +870,14 @@ dependencies = [
 
 [[package]]
 name = "dispatch-modes"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "dispatch-core",
 ]
 
 [[package]]
 name = "dispatch-radio"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "cpal",
  "dispatch-app",
