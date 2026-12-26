@@ -1,3 +1,5 @@
+<img src="packaging/icon/dispatch.svg" width="96" alt="Dispatch: a map pin sending radio waves">
+
 # Dispatch (Rust)
 
 Rust implementation of the Dispatch HF text mode (`../SPEC.md`).

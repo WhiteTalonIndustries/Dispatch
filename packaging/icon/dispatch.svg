@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<title>Dispatch</title>
+<rect width="1024" height="1024" rx="200" fill="#0e141e"/>
+<path d="M220 508A292 292 0 0 1 357.3 260.4 M804 508A292 292 0 0 0 666.7 260.4 M114 508A398 398 0 0 1 301.1 170.5 M910 508A398 398 0 0 0 722.9 170.5" fill="none" stroke="#ffd25a" stroke-width="52" stroke-linecap="round"/>
+<path d="M338.2 616.8A205 205 0 1 1 685.8 616.8L523.9 875.4A14 14 0 0 1 500.1 875.4ZM404 508a108 108 0 1 0 216 0a108 108 0 1 0 -216 0Z" fill="#ff6e5a" fill-rule="evenodd"/>
+</svg>

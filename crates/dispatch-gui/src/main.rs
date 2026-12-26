@@ -1713,9 +1713,16 @@ fn main() -> eframe::Result {
         }
         None => Vec::new(),
     };
+    // drawn by gen/icon.py; Macs want a margin around theirs
+    #[cfg(target_os = "macos")]
+    let icon = include_bytes!("../data/icon-mac.png");
+    #[cfg(not(target_os = "macos"))]
+    let icon = include_bytes!("../data/icon.png");
     #[allow(unused_mut)]
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_app_id("dispatch") // the name of its .desktop file
+            .with_icon(eframe::icon_data::from_png_bytes(icon).unwrap_or_default())
             .with_title(format!("Dispatch {}", env!("CARGO_PKG_VERSION")))
             .with_inner_size([1100.0, 760.0])
             .with_min_inner_size([760.0, 520.0]),

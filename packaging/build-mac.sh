@@ -57,6 +57,7 @@ APP=$OUT/Dispatch.app
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 place dispatch-gui dispatch-gui "$APP/Contents/MacOS/dispatch-gui"
 sed "s/@VERSION@/$VER/g" packaging/Info.plist.in > "$APP/Contents/Info.plist"
+cp packaging/icon/dispatch.icns "$APP/Contents/Resources/"
 # ad-hoc signature: required for Apple Silicon, and lets macOS remember the microphone grant
 codesign --force --deep --sign - "$APP"
 

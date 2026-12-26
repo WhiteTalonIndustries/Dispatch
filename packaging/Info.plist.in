@@ -10,6 +10,8 @@
     <string>net.kq4tgd.dispatch</string>
     <key>CFBundleExecutable</key>
     <string>dispatch-gui</string>
+    <key>CFBundleIconFile</key>
+    <string>dispatch</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

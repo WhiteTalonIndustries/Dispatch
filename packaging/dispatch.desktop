@@ -3,5 +3,7 @@ Type=Application
 Name=Dispatch
 Comment=HF digital modes: Dispatch, FT8, JS8, RTTY
 Exec=dispatch-gui
+Icon=dispatch
+StartupWMClass=dispatch
 Terminal=false
 Categories=HamRadio;Network;
