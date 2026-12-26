@@ -1543,7 +1543,21 @@ impl eframe::App for App {
         self.s.poll();
         dispatch_radio::update_monitor(&self.s);
         self.feed_waterfall();
+        let home = dispatch_app::geo::maidenhead(&self.s.cfg.get("grid", ""));
+        let news = self.map.watch(home);
+        for text in &news {
+            self.s.note(text);
+        }
+        if !news.is_empty() {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
+                    egui::UserAttentionType::Informational,
+                ));
+        }
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
+        if self.map.has_alerts() {
+            egui::Panel::top("tfr_alerts").show(ui, |ui| self.show_map |= self.map.alerts(ui));
+        }
         egui::Panel::bottom("tx").show(ui, |ui| {
             ui.add_space(3.0);
             self.tx_bar(ui);
@@ -1568,7 +1582,6 @@ impl eframe::App for App {
         if self.show_map {
             let hours = self.s.tak_settings().hours;
             let marks = self.s.tak.marks(hours, utc());
-            let home = dispatch_app::geo::maidenhead(&self.s.cfg.get("grid", ""));
             let most = (ui.available_width() - 360.0).max(300.0);
             let to = egui::Panel::right("map")
                 .resizable(true)

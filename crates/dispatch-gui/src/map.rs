@@ -8,7 +8,7 @@ use crate::layers::Layers;
 use crate::night::NightView;
 use crate::search::{feature_uid, search, Hit, MOST};
 use crate::tfrs::Tfrs;
-use dispatch_app::geo::{distance_bearing, precision_text, to_maidenhead, LatLon};
+use dispatch_app::geo::{distance_bearing, precision_text, to_maidenhead, LatLon, Place};
 use dispatch_app::tak::{Mark, MarkKind};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Shape, Stroke};
 use std::collections::BTreeMap;
@@ -196,6 +196,8 @@ pub struct MapView {
     layers: Layers,
     tfrs: Tfrs,
     tfr: bool,
+    /// A TFR to go to, from an alert.
+    go: Option<Mark>,
     night: NightView,
     query: String,
 }
@@ -221,9 +223,28 @@ impl MapView {
             layers: Layers::new(dir.join("layers")),
             tfrs: Tfrs::new(dir.join("tfr")),
             tfr: true,
+            go: None,
             night: NightView::default(),
             query: String::new(),
         }
+    }
+
+    /// Keep up with TFRs, also while the map is closed. Returns new alerts as text.
+    pub fn watch(&mut self, home: Option<Place>) -> Vec<String> {
+        self.tfrs.poll(home)
+    }
+
+    pub fn has_alerts(&self) -> bool {
+        self.tfrs.has_alerts()
+    }
+
+    /// Alerts not dismissed yet. True if the map should be opened to show one.
+    pub fn alerts(&mut self, ui: &mut egui::Ui) -> bool {
+        let Some(id) = self.tfrs.banner(ui) else {
+            return false;
+        };
+        self.go = self.tfrs.show(&id);
+        true
     }
 
     /// Show everything in `at`, or the world if there is nothing.
@@ -262,8 +283,7 @@ impl MapView {
         }
         self.layers.poll(ui.ctx());
         self.layers.window(ui.ctx());
-        self.tfrs.poll(home);
-        let show_tfr = self.tfrs.window(ui.ctx());
+        let show_tfr = self.tfrs.window(ui.ctx()).or(self.go.take());
         self.night.window(ui.ctx(), home, unproject(self.center));
         marks.extend(self.tfrs.marks().cloned());
         let marks = &marks[..];

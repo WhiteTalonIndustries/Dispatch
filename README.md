@@ -123,6 +123,11 @@ GitHub's checksum before it is used.
   drones. Dim means not in effect now. Those with no outline in the FAA's data are only in the list.
 - A failed or doubtful answer from the FAA removes nothing. A TFR that leaves the list is marked
   "perhaps cancelled" first. Times that can't be read are shown as active, with a warning.
+- **Alerts:** a restriction that is new in the FAA's list and within 100 km of your grid is shown at
+  the top of the window until you dismiss it, also with the map closed. "TFRs..." sets the distance or
+  turns this off. One with no outline is shown too, as there is no telling where it is. There is no
+  sound, which could go out over the radio. Dispatch must be running with TFRs switched on, and the
+  FAA's list can be 10 minutes behind: no alert doesn't mean no restriction.
 - **For awareness only, not for flight planning.** The NOTAM text, shown with each one, is the
   authority. Ground stops and airport closures are not included.
 

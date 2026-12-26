@@ -83,7 +83,8 @@ callsign, word, city, grid, MGRS or lat,lon.
 - **Layers**: drop a KMZ or KML file on the window, or press "Show maps to download" for
   S2 Underground's GhostMaps (not for commercial use).
 - **TFRs...**: the FAA's flight restrictions (US). Off until you tick "Get TFRs from the FAA"; then it
-  uses the internet every 10 minutes. For awareness only, not for flight planning.
+  uses the internet every 10 minutes. New ones near your grid are shown at the top of the window. For
+  awareness only, not for flight planning.
 - **Night light**: darkness, moonlight and shadows at your grid or the middle of the map. No network.
 
 ## TAK (ATAK, WinTAK)

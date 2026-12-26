@@ -4,7 +4,8 @@
 //! are kept in ~/.dispatch/tfr, so they are still there without a network.
 //!
 //! The rules for updating follow TFR-TAK (S2 Underground, used with permission): a failed or
-//! doubtful answer never removes anything from the map.
+//! doubtful answer never removes anything from the map. So do the alerts: one for each TFR that is
+//! new in the list and near the operator. There is no sound, which could go out over the radio.
 
 use crate::layers::{fetch, json_field};
 use dispatch_app::geo::{distance_bearing, LatLon, Place};
@@ -12,6 +13,7 @@ use dispatch_app::session::{utc, utc_text};
 use dispatch_app::tak::{Mark, MarkKind};
 use dispatch_app::tfr::{self, notam_id, Category, State, Tfr};
 use eframe::egui::{self, Color32, RichText};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
@@ -326,6 +328,18 @@ struct Row {
     mark: Option<Mark>,
 }
 
+impl Row {
+    /// "VIP 6/4199  Rome, NEW YORK, active until Nov 2 18:15Z, 43 km away"
+    fn headline(&self) -> String {
+        let far = match self.km {
+            Some(0.0) => "you are inside it".into(),
+            Some(km) => format!("{km:.0} km away"),
+            None => "no outline: read its text to see where".into(),
+        };
+        format!("{}, {}, {far}", self.title, self.status)
+    }
+}
+
 fn row(i: &Item, now: i64, home: Option<LatLon>) -> Row {
     let maybe = if i.missing { ", perhaps cancelled" } else { "" };
     let Some(t) = &i.tfr else {
@@ -459,11 +473,38 @@ pub struct Tfrs {
     made: Option<(i64, Option<LatLon>)>,
     security: bool,
     pub open: bool,
+    /// Alert for new ones within this many km; None for no alerts.
+    near: Option<f64>,
+    /// TFRs that need no alert (any more). None until there has been a list: those in the first
+    /// one are not news.
+    seen: Option<HashSet<String>>,
+    /// New ones near the operator that haven't been dismissed.
+    alerts: Vec<String>,
+}
+
+/// Alert distance to begin with, km (about 50 nautical miles).
+const NEAR: f64 = 100.0;
+
+/// Is a TFR near enough to say so? With no outline there is no telling, so yes.
+fn is_near(r: &Row, home: Place, near: f64) -> bool {
+    // the operator may be anywhere in their grid square
+    let km = r.km.map(|km| km - home.ce_m / 1000.0);
+    !matches!(r.state, None | Some(State::Ended)) && km.is_none_or(|km| km <= near)
 }
 
 impl Tfrs {
     pub fn new(dir: PathBuf) -> Tfrs {
         let was_on = dir.join("on").exists();
+        let read = |f: &str| std::fs::read_to_string(dir.join(f)).ok();
+        let near = match read("alerts") {
+            Some(s) => s
+                .trim()
+                .parse()
+                .ok()
+                .filter(|k| (10.0..=2000.0).contains(k)),
+            None => Some(NEAR),
+        };
+        let seen = read("seen").map(|s| s.lines().map(String::from).collect());
         let mut t = Tfrs {
             dir,
             on: None,
@@ -474,6 +515,9 @@ impl Tfrs {
             made: None,
             security: false,
             open: false,
+            near,
+            seen,
+            alerts: Vec::new(),
         };
         if was_on {
             t.start();
@@ -504,8 +548,109 @@ impl Tfrs {
             self.stop();
             self.rx = None;
             self.feed = Feed::default();
+            self.alerts.clear();
         }
         self.made = None;
+    }
+
+    fn save_seen(&self) {
+        if let Some(seen) = &self.seen {
+            let v: Vec<&str> = seen.iter().map(String::as_str).collect();
+            save(&self.dir, "seen", v.join("\n").as_bytes());
+        }
+    }
+
+    /// Find new TFRs near the operator. Returns what to say about those just found.
+    fn news(&mut self, home: Option<Place>) -> Vec<String> {
+        if self.feed.listed.is_none() {
+            return Vec::new();
+        }
+        let listed: HashSet<&String> = self.rows.iter().map(|r| &r.id).collect();
+        self.alerts.retain(|id| listed.contains(id));
+        let Some(seen) = &mut self.seen else {
+            self.seen = Some(listed.into_iter().cloned().collect());
+            self.save_seen();
+            return Vec::new();
+        };
+        let had = seen.len();
+        seen.retain(|id| listed.contains(id));
+        let mut changed = seen.len() != had;
+        let mut say = Vec::new();
+        for r in &self.rows {
+            // without its details, or our place, it can't be judged yet
+            let (Some(home), Some(_)) = (home, r.state) else {
+                continue;
+            };
+            if seen.contains(&r.id) || self.alerts.contains(&r.id) {
+                continue;
+            }
+            // one that is dismissed counts as seen; until then it comes back after a restart
+            if self.near.is_some_and(|n| is_near(r, home, n)) {
+                self.alerts.push(r.id.clone());
+                say.push(format!("New flight restriction: {}", r.headline()));
+            } else {
+                changed |= seen.insert(r.id.clone());
+            }
+        }
+        if changed {
+            self.save_seen();
+        }
+        say
+    }
+
+    fn dismiss(&mut self, id: &str) {
+        self.alerts.retain(|a| a != id);
+        if let Some(seen) = &mut self.seen {
+            seen.insert(id.into());
+            self.save_seen();
+        }
+    }
+
+    pub fn has_alerts(&self) -> bool {
+        !self.alerts.is_empty()
+    }
+
+    /// The alerts, one line each. Returns the id of one to show.
+    pub fn banner(&mut self, ui: &mut egui::Ui) -> Option<String> {
+        const MOST: usize = 4;
+        let (mut show, mut gone) = (None, Vec::new());
+        for id in self.alerts.iter().take(MOST) {
+            let Some(r) = self.rows.iter().find(|r| r.id == *id) else {
+                continue;
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("New flight restriction").strong().color(WARN));
+                ui.label(r.headline());
+                if ui.small_button("Show").clicked() {
+                    show = Some(id.clone());
+                }
+                if ui.small_button("Dismiss").clicked() {
+                    gone.push(id.clone());
+                }
+            });
+        }
+        if self.alerts.len() > 1 {
+            ui.horizontal(|ui| {
+                if self.alerts.len() > MOST {
+                    ui.label(format!("and {} more", self.alerts.len() - MOST));
+                }
+                if ui.small_button("Dismiss all").clicked() {
+                    gone = self.alerts.clone();
+                }
+            });
+        }
+        for id in gone {
+            self.dismiss(&id);
+        }
+        show
+    }
+
+    /// Open one: its mark if it has an outline, else the window with the list.
+    pub fn show(&mut self, id: &str) -> Option<Mark> {
+        self.security = false;
+        let r = self.rows.iter().find(|r| r.id == id)?;
+        self.open |= r.mark.is_none();
+        r.mark.clone()
     }
 
     fn stop(&mut self) {
@@ -514,8 +659,9 @@ impl Tfrs {
         }
     }
 
-    /// Take news, and bring the rows up to date; call once a frame.
-    pub fn poll(&mut self, home: Option<LatLon>) {
+    /// Take news, and bring the rows up to date; call once a frame. Returns new alerts as text.
+    pub fn poll(&mut self, place: Option<Place>) -> Vec<String> {
+        let home = place.map(|p| p.at);
         while let Some(f) = self.rx.as_ref().and_then(|r| r.try_recv().ok()) {
             self.feed = f;
             self.made = None;
@@ -525,7 +671,7 @@ impl Tfrs {
             .made
             .is_some_and(|(t, h)| h == home && (0..20_000).contains(&(now - t)))
         {
-            return;
+            return Vec::new();
         }
         self.made = Some((now, home));
         self.rows = self.feed.items.iter().map(|i| row(i, now, home)).collect();
@@ -539,6 +685,7 @@ impl Tfrs {
         let far = |r: &Row| r.km.unwrap_or(f64::MAX);
         self.rows
             .sort_by(|a, b| order(a).cmp(&order(b)).then(far(a).total_cmp(&far(b))));
+        self.news(place)
     }
 
     /// Those with an outline that haven't ended.
@@ -583,6 +730,31 @@ impl Tfrs {
                 }
             }
         });
+        if self.on.is_some() {
+            ui.horizontal_wrapped(|ui| {
+                let mut on = self.near.is_some();
+                let mut km = self.near.unwrap_or(NEAR);
+                let a = ui
+                    .checkbox(&mut on, "Alert me to new ones within")
+                    .on_hover_text(
+                        "Of your grid. Shown at the top of the window, also with the map closed. \
+                         No sound, which could go out over the radio.",
+                    );
+                let b = ui.add(
+                    egui::DragValue::new(&mut km)
+                        .range(10.0..=2000.0)
+                        .speed(5.0)
+                        .max_decimals(0)
+                        .suffix(" km"),
+                );
+                ui.label(RichText::new(format!("({:.0} nm)", km / 1.852)).weak());
+                if a.changed() || b.changed() {
+                    self.near = (on || b.changed()).then_some(km);
+                    let s = self.near.map_or("off".into(), |k| format!("{k:.0}"));
+                    save(&self.dir, "alerts", s.as_bytes());
+                }
+            });
+        }
         ui.label(
             RichText::new(
                 "For awareness only, not for flight planning or navigation. The NOTAM text is \
@@ -764,6 +936,74 @@ mod tests {
         // over: in the list, not on the map
         let r = row(&f.items[0], now + 24 * 60 * MIN, None);
         assert!(r.state == Some(State::Ended) && r.mark.is_none());
+    }
+
+    #[test]
+    fn alerts() {
+        let dir = std::env::temp_dir().join(format!("dispatch-tfr-alerts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // shifted so that it is in effect now
+        let year: i32 = utc_text(utc()).0[..4].parse().unwrap();
+        let vip = |id: &str| {
+            let s = String::from_utf8(sample()).unwrap();
+            s.replace("2026-11-02T18:15", &format!("{}-11-02T18:15", year + 1))
+                .replace("<noSeqNo>4199", &format!("<noSeqNo>{}", &id[2..]))
+        };
+        let feed = |ids: &[&str], read: bool| {
+            let mut f = Feed::default();
+            f.accept(ids.iter().map(|i| entry(i)).collect(), 0, now_ms())
+                .unwrap();
+            for id in ids.iter().filter(|_| read) {
+                assert!(f.detail(id, Ok(vip(id).as_bytes()), now_ms()));
+            }
+            f
+        };
+        let place = |lat, ce_m| {
+            let at = LatLon { lat, lon: -75.407 };
+            Some(Place { at, ce_m })
+        };
+        let near = place(43.0, 5000.0);
+        let go = |t: &mut Tfrs, f: Feed, home| {
+            t.feed = f;
+            t.made = None;
+            t.poll(home)
+        };
+
+        let mut t = Tfrs::new(dir.clone());
+        assert!(t.near == Some(NEAR) && t.poll(near).is_empty() && t.seen.is_none());
+        // what is in the first list is not news, also when its details come later
+        assert!(go(&mut t, feed(&["6/4199"], false), near).is_empty());
+        assert!(go(&mut t, feed(&["6/4199"], true), near).is_empty());
+        // a new one waits for its details, then for our place, and is said once
+        let two = ["6/4199", "6/5000"];
+        assert!(go(&mut t, feed(&two, false), near).is_empty());
+        assert!(go(&mut t, feed(&two, true), None).is_empty());
+        let s = go(&mut t, feed(&two, true), near);
+        assert!(
+            s.len() == 1 && s[0].contains("6/5000") && s[0].contains("km away"),
+            "{s:?}"
+        );
+        assert!(go(&mut t, feed(&two, true), near).is_empty() && t.alerts == ["6/5000"]);
+        // not dismissed: again after a restart. Dismissed: never again
+        let mut t = Tfrs::new(dir.clone());
+        assert_eq!(go(&mut t, feed(&two, true), near).len(), 1);
+        t.dismiss("6/5000");
+        let mut t = Tfrs::new(dir.clone());
+        assert!(go(&mut t, feed(&two, true), near).is_empty());
+        // too far; and perhaps near, as a 4-character grid is only good to 100 km
+        let three = ["6/4199", "6/5000", "6/5001"];
+        assert!(go(&mut t, feed(&three, true), place(41.8, 5000.0)).is_empty());
+        let four = ["6/4199", "6/5000", "6/5001", "6/5002"];
+        let s = go(&mut t, feed(&four, true), place(41.8, 108_000.0));
+        assert!(s.len() == 1 && s[0].contains("6/5002"), "{s:?}");
+        // cancelled: the alert goes too
+        assert!(go(&mut t, feed(&three, true), near).is_empty() && !t.has_alerts());
+        // switched off
+        save(&dir, "alerts", b"off");
+        let mut t = Tfrs::new(dir.clone());
+        assert!(t.near.is_none());
+        assert!(go(&mut t, feed(&["6/4199", "6/6000"], true), near).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
